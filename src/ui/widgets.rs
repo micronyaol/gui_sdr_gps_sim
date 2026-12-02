@@ -5,6 +5,37 @@
 
 use eframe::egui;
 
+pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {
+    if ctx.style().visuals.dark_mode {
+        walkers::HttpTiles::with_options_and_style(
+            walkers::sources::OpenFreeMap,
+            walkers::HttpOptions::default(),
+            dark_map_style(),
+            ctx.clone(),
+        )
+    } else {
+        walkers::HttpTiles::new(walkers::sources::OpenStreetMap, ctx.clone())
+    }
+}
+
+fn dark_map_style() -> walkers::Style {
+    serde_json::from_str(
+        r##"{"layers":[
+          {"type":"background","paint":{"background-color":"#20242a"}},
+          {"type":"fill","source-layer":"landcover","paint":{"fill-color":"#303a32"}},
+          {"type":"fill","source-layer":"landuse","paint":{"fill-color":"#303731"}},
+          {"type":"fill","source-layer":"water","paint":{"fill-color":"#172d3a"}},
+          {"type":"line","source-layer":"waterway","paint":{"line-color":"#315263","line-width":1}},
+          {"type":"fill","source-layer":"building","paint":{"fill-color":"#43464b"}},
+          {"type":"line","source-layer":"transportation","paint":{"line-color":"#777779","line-width":1}},
+          {"type":"line","source-layer":"boundary","paint":{"line-color":"#595f68","line-width":1}},
+          {"type":"symbol","source-layer":"place","layout":{"text-field":["get","name"],"text-size":12},"paint":{"text-color":"#eeeeee"}},
+          {"type":"symbol","source-layer":"transportation_name","layout":{"text-field":["get","name"],"text-size":10},"paint":{"text-color":"#dddddd"}}
+        ]}"##,
+    )
+    .expect("embedded dark map style must be valid")
+}
+
 /// Renders `+`/`-` zoom buttons overlaid in the top-left corner of a map widget.
 ///
 /// The buttons are rendered inside a semi-transparent floating [`egui::Area`] so
@@ -28,6 +59,26 @@ pub(crate) fn add_map_zoom_controls(
                 if ui.button(" − ").on_hover_text("Zoom out").clicked() {
                     map_memory.zoom_out().unwrap_or_default();
                 }
+            });
+        });
+    egui::Area::new(egui::Id::new(id).with("attribution"))
+        .anchor(
+            egui::Align2::RIGHT_BOTTOM,
+            map_rect.right_bottom().to_vec2() - ctx.content_rect().right_bottom().to_vec2(),
+        )
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.hyperlink_to(
+                        "© OpenStreetMap contributors",
+                        "https://www.openstreetmap.org/copyright",
+                    );
+                    if ctx.style().visuals.dark_mode {
+                        ui.hyperlink_to("OpenFreeMap", "https://openfreemap.org");
+                        ui.hyperlink_to("© OpenMapTiles", "https://openmaptiles.org");
+                    }
+                });
             });
         });
 }
@@ -96,5 +147,29 @@ pub(crate) fn format_duration(seconds: f64) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dark_map_style, new_map_tiles};
+    use walkers::Tiles as _;
+
+    #[test]
+    fn maps_use_the_selected_theme() {
+        let ctx = egui::Context::default();
+        ctx.set_visuals(egui::Visuals::light());
+        assert_eq!(
+            new_map_tiles(&ctx).attribution().text,
+            "OpenStreetMap contributors"
+        );
+        ctx.set_visuals(egui::Visuals::dark());
+        assert!(
+            new_map_tiles(&ctx)
+                .attribution()
+                .text
+                .contains("OpenFreeMap")
+        );
+        assert!(!dark_map_style().layers.is_empty());
     }
 }

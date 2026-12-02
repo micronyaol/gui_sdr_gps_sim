@@ -3,7 +3,7 @@
 
 use eframe::egui;
 use egui_extras::Column;
-use walkers::{HttpTiles, Map, lat_lon, sources::OpenStreetMap};
+use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{RouteLinePlugin, WaypointMarkerPlugin};
@@ -213,7 +213,7 @@ pub(crate) fn show_sim_dynamic_tab(app: &mut MyApp, ui: &mut egui::Ui) {
         }
 
         if app.sim_lib_map_tiles.is_none() {
-            app.sim_lib_map_tiles = Some(HttpTiles::new(OpenStreetMap, ui.ctx().clone()));
+            app.sim_lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
         }
 
         let route_pts: Vec<walkers::Position> = app.sim_lib_route_points.clone();

@@ -242,3 +242,24 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     show_central_panel(app, ctx);
     show_api_key_dialog(app, ctx);
 }
+    update_map_theme(app, ctx);
+
+fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
+    let dark = ctx.style().visuals.dark_mode;
+    let changed = ctx.data_mut(|data| {
+        let id = egui::Id::new("map_theme");
+        let previous = data.get_temp::<bool>(id);
+        data.insert_temp(id, dark);
+        previous.is_some_and(|previous| previous != dark)
+    });
+    if changed {
+        app.map_tiles = None;
+        app.draw_map_tiles = None;
+        app.wp_map_tiles = None;
+        app.lib_map_tiles = None;
+        app.lib_edit_map_tiles = None;
+        app.sim_static_map_tiles = None;
+        app.sim_lib_map_tiles = None;
+        app.sim_interactive_map_tiles = None;
+    }
+}

@@ -2,7 +2,7 @@
 //! draw-a-route map editor.
 
 use eframe::egui;
-use walkers::{HttpTiles, Map, lat_lon, sources::OpenStreetMap};
+use walkers::{HttpTiles, Map, lat_lon};
 
 use crate::app::{AppStatus, MyApp, RouteSource};
 use crate::map_plugin::{ClickCapturePlugin, PolylinePlugin, WaypointMarkerPlugin};
@@ -51,7 +51,7 @@ pub(crate) struct RoutePageActions {
 /// Lazily initialises the HTTP tile fetcher the first time the map is shown.
 pub(crate) fn ensure_map_tiles(app: &mut MyApp, ctx: &egui::Context) {
     if app.map_tiles.is_none() {
-        app.map_tiles = Some(HttpTiles::new(OpenStreetMap, ctx.clone()));
+        app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
     }
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn show_map_click_popup(
 /// Lazily initialises the HTTP tile fetcher for the draw-route map.
 pub(crate) fn ensure_draw_map_tiles(app: &mut MyApp, ctx: &egui::Context) {
     if app.draw_map_tiles.is_none() {
-        app.draw_map_tiles = Some(HttpTiles::new(OpenStreetMap, ctx.clone()));
+        app.draw_map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
     }
 }
 

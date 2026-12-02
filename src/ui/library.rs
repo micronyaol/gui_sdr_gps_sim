@@ -1,7 +1,7 @@
 //! Manage UMF Routes page - the saved-route library table.
 
 use eframe::egui;
-use walkers::{HttpTiles, Map, lat_lon, sources::OpenStreetMap};
+use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{EditableRoutePlugin, RouteLinePlugin};
@@ -70,7 +70,7 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
 
         // ── Editable map ──────────────────────────────────────────────────
         if app.lib_edit_map_tiles.is_none() {
-            app.lib_edit_map_tiles = Some(HttpTiles::new(OpenStreetMap, ui.ctx().clone()));
+            app.lib_edit_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
         }
 
         let center = app
@@ -116,10 +116,7 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
 
     // ── Route preview map ─────────────────────────────────────────────────
     if app.lib_map_tiles.is_none() {
-        app.lib_map_tiles = Some(HttpTiles::new(
-            walkers::sources::OpenStreetMap,
-            ui.ctx().clone(),
-        ));
+        app.lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
     }
 
     let points: Vec<walkers::Position> = app.lib_route_points.clone();
@@ -127,11 +124,11 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
         app.lib_map_tiles
             .as_mut()
             .map(|t| t as &mut dyn walkers::Tiles),
-    .zoom_gesture(false)
-    .panning(false)
         &mut app.lib_map_memory,
         lat_lon(52.37308687621991, 4.893432625781817),
     )
+    .zoom_gesture(false)
+    .panning(false)
     .with_plugin(RouteLinePlugin { points: &points });
 
     let w = ui.available_width();

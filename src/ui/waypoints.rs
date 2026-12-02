@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use egui_extras::Column;
-use walkers::{HttpTiles, Map, lat_lon, sources::OpenStreetMap};
+use walkers::{HttpTiles, Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
@@ -104,7 +104,7 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
 /// Lazily initialises the HTTP tile fetcher for the waypoint-manager map.
 pub(crate) fn ensure_wp_map_tiles(app: &mut MyApp, ctx: &egui::Context) {
     if app.wp_map_tiles.is_none() {
-        app.wp_map_tiles = Some(HttpTiles::new(OpenStreetMap, ctx.clone()));
+        app.wp_map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
     }
 }
 

@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use egui_extras::Column;
-use walkers::{HttpTiles, Map, lat_lon, sources::OpenStreetMap};
+use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
@@ -160,7 +160,7 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 
     // ── Waypoint map ──────────────────────────────────────────────────────────
     if app.sim_static_map_tiles.is_none() {
-        app.sim_static_map_tiles = Some(HttpTiles::new(OpenStreetMap, ui.ctx().clone()));
+        app.sim_static_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
     }
 
     let marker: Vec<(walkers::Position, egui::Color32)> = app

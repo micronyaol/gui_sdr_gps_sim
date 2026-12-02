@@ -32,7 +32,7 @@ tokio = { version = "1.49.0", features = ["full"] }
 # You only need serde if you want app persistence:
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-walkers = "0.52"
+walkers = { version = "0.52", features = ["mvt", "serde"] }
 env_logger = "0.11.8"
 rfd = "0.15"
 suppaftp = { version = "6", default-features = false, features = ["native-tls"] }
