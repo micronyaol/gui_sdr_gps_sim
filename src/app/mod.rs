@@ -490,7 +490,7 @@ impl Default for MyApp {
     fn default() -> Self {
         let (result_tx, result_rx) = mpsc::channel::<Result<usize, String>>();
         Self {
-            current_mode: AppPage::Home,
+            current_mode: AppPage::SdrGpsSimulator,
             waypoints: Vec::new(),
             waypoints_loaded: false,
             new_waypoint: Waypoint::default(),

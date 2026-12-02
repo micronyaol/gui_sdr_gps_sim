@@ -4,7 +4,6 @@
 #[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize, Default)]
 pub enum AppPage {
     #[default]
-    Home,
     SdrGpsSimulator,
     CreateUmfRoute,
     ManageWaypoints,

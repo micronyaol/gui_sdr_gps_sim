@@ -6,7 +6,6 @@
 //! [`widgets`] for helpers shared between pages.
 
 pub(crate) mod chrome;
-pub(crate) mod home;
 pub(crate) mod library;
 pub(crate) mod route;
 pub(crate) mod sim;

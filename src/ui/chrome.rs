@@ -4,7 +4,6 @@
 use eframe::egui;
 
 use crate::app::{AppPage, MyApp};
-use crate::ui::home::show_home_page;
 use crate::ui::library::show_routes_page;
 use crate::ui::route::show_create_route_page;
 use crate::ui::sim::show_sdr_gps_page;
@@ -101,53 +100,39 @@ pub(crate) fn show_api_key_dialog(app: &mut MyApp, ctx: &egui::Context) {
 
 pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
     egui::SidePanel::left("nav_panel")
-        .default_width(200.0)
+        .exact_width(44.0)
+        .resizable(false)
         .show(ctx, |ui| {
-            let logo_resp = ui
-                .add(
-                    egui::Image::new(egui::include_image!("../../assets/img/icon-1024.png"))
-                        .max_width(200.0)
-                        .maintain_aspect_ratio(true)
-                        .shrink_to_fit()
-                        .corner_radius(10)
-                        .sense(egui::Sense::click()),
-                )
-                .on_hover_text("Go to the Home page.");
-            if logo_resp.clicked() {
-                navigate(app, AppPage::Home);
-            }
-            ui.add_space(4.0);
-
-            if nav_image_active_with_tooltip(
+            if nav_button(
                 ui,
-                egui::include_image!("../../assets/img/sdr_gps_simulator.png"),
+                AppPage::SdrGpsSimulator,
                 app.current_mode == AppPage::SdrGpsSimulator,
                 "GPS Simulator — transmit GPS L1 C/A signals via HackRF \
                  from a dynamic route or a static position.",
             ) {
                 navigate(app, AppPage::SdrGpsSimulator);
             }
-            if nav_image_active_with_tooltip(
+            if nav_button(
                 ui,
-                egui::include_image!("../../assets/img/create_umf_route.png"),
+                AppPage::CreateUmfRoute,
                 app.current_mode == AppPage::CreateUmfRoute,
                 "Create UMF Route — generate a GPS user-motion CSV file \
                  from an ORS route, GeoJSON, a drawn polyline, or a GPX/KML import.",
             ) {
                 navigate(app, AppPage::CreateUmfRoute);
             }
-            if nav_image_active_with_tooltip(
+            if nav_button(
                 ui,
-                egui::include_image!("../../assets/img/manage_waypoints.png"),
+                AppPage::ManageWaypoints,
                 app.current_mode == AppPage::ManageWaypoints,
                 "Manage Waypoints — store and organise named geographic coordinates \
                  to use as route endpoints or static simulation positions.",
             ) {
                 navigate(app, AppPage::ManageWaypoints);
             }
-            if nav_image_active_with_tooltip(
+            if nav_button(
                 ui,
-                egui::include_image!("../../assets/img/manage_umf_routes.png"),
+                AppPage::ManageUmfRoutes,
                 app.current_mode == AppPage::ManageUmfRoutes,
                 "Manage UMF Routes — browse, preview, edit, and delete \
                  saved UMF route CSV files.",
@@ -186,61 +171,67 @@ pub(crate) fn navigate(app: &mut MyApp, new_page: AppPage) {
     app.current_mode = new_page;
 }
 
-/// Renders a nav image button with an optional hover tooltip.
-///
-/// Draws a highlighted left border when `active`. Pass an empty `tooltip` string
-/// to skip adding the tooltip.
-pub(crate) fn nav_image_active_with_tooltip(
-    ui: &mut egui::Ui,
-    src: egui::ImageSource<'_>,
-    active: bool,
-    tooltip: &str,
-) -> bool {
-    if active {
-        let accent_color = egui::Color32::from_rgb(100, 160, 255);
-        egui::Frame::new()
-            .inner_margin(egui::Margin {
-                left: 4,
-                ..Default::default()
-            })
-            .stroke(egui::Stroke::NONE)
-            .show(ui, |ui| {
-                let resp = ui.add(
-                    egui::Image::new(src)
-                        .max_width(196.0)
-                        .maintain_aspect_ratio(true)
-                        .shrink_to_fit()
-                        .corner_radius(10)
-                        .sense(egui::Sense::click()),
-                );
-                // draw left accent bar
-                let bar = egui::Rect::from_min_size(
-                    resp.rect.min - egui::vec2(6.0, 0.0),
-                    egui::vec2(3.0, resp.rect.height()),
-                );
-                ui.painter().rect_filled(bar, 0.0, accent_color);
-                if !tooltip.is_empty() {
-                    resp.on_hover_text(tooltip).clicked()
-                } else {
-                    resp.clicked()
-                }
-            })
-            .inner
-    } else {
-        let resp = ui.add(
-            egui::Image::new(src)
-                .max_width(200.0)
-                .maintain_aspect_ratio(true)
-                .shrink_to_fit()
-                .corner_radius(10)
-                .sense(egui::Sense::click()),
-        );
-        if !tooltip.is_empty() {
-            resp.on_hover_text(tooltip).clicked()
-        } else {
-            resp.clicked()
+fn nav_button(ui: &mut egui::Ui, page: AppPage, active: bool, tooltip: &str) -> bool {
+    let response = ui.add_sized(
+        [ui.available_width(), 36.0],
+        egui::Button::new("").selected(active),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), active, tooltip)
+    });
+
+    let center = response.rect.center();
+    let point = |x: f32, y: f32| center + egui::vec2(x, y);
+    let painter = ui.painter();
+    let stroke = egui::Stroke::new(1.7, ui.visuals().widgets.inactive.fg_stroke.color);
+    let line = |points: &[(f32, f32)]| {
+        painter.add(egui::Shape::line(
+            points.iter().map(|&(x, y)| point(x, y)).collect(),
+            stroke,
+        ));
+    };
+
+    match page {
+        AppPage::SdrGpsSimulator => {
+            line(&[(0.0, 8.0), (0.0, -2.0)]);
+            painter.circle_stroke(point(0.0, -4.0), 2.0, stroke);
+            line(&[(-5.0, 0.0), (-7.0, -4.0), (-5.0, -8.0)]);
+            line(&[(5.0, 0.0), (7.0, -4.0), (5.0, -8.0)]);
+            line(&[(-5.0, 8.0), (5.0, 8.0)]);
+        }
+        AppPage::CreateUmfRoute => {
+            painter.circle_stroke(point(-7.0, 6.0), 2.0, stroke);
+            painter.circle_stroke(point(7.0, -6.0), 2.0, stroke);
+            line(&[(-5.0, 6.0), (1.0, 6.0), (1.0, -6.0), (5.0, -6.0)]);
+        }
+        AppPage::ManageWaypoints => {
+            line(&[
+                (-6.0, -2.0),
+                (-6.0, -6.0),
+                (-3.0, -9.0),
+                (3.0, -9.0),
+                (6.0, -6.0),
+                (6.0, -2.0),
+                (0.0, 8.0),
+                (-6.0, -2.0),
+            ]);
+            painter.circle_stroke(point(0.0, -4.0), 2.0, stroke);
+        }
+        AppPage::ManageUmfRoutes => {
+            line(&[
+                (-8.0, -7.0),
+                (8.0, -7.0),
+                (8.0, 8.0),
+                (-8.0, 8.0),
+                (-8.0, -7.0),
+            ]);
+            for y in [-3.0, 1.0, 5.0] {
+                line(&[(-4.0, y), (4.0, y)]);
+            }
         }
     }
+
+    response.on_hover_text(tooltip).clicked()
 }
 
 #[expect(
@@ -257,7 +248,6 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 match current_mode {
-                    AppPage::Home => show_home_page(ui),
                     AppPage::SdrGpsSimulator => show_sdr_gps_page(app, ui, ctx),
                     AppPage::CreateUmfRoute => {
                         // Collect deferred mutations to apply after the UI is rendered,
