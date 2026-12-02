@@ -252,7 +252,7 @@ The **Settings** tab applies to all three modes. Changes take effect the next ti
 
 | Setting | Description |
 |---|---|
-| **Sample rate (Hz)** | Baseband sampling frequency. Must be ≥ 1 000 000. Default is 3 000 000 (3 MSPS). |
+| **Sample rate (Hz)** | Baseband sampling frequency, 1 250 000–20 000 000 in 50 000 Hz steps. Default is 3 000 000 (3 MSPS). Rates below 2 046 000 Hz alias GPS L1 C/A. |
 | **Centre frequency (Hz)** | Carrier frequency transmitted by the HackRF. Default is GPS L1 C/A = 1 575 420 000 Hz. |
 | **Baseband filter (Hz)** | Override the automatic filter bandwidth selection. Leave blank for automatic. |
 
@@ -541,7 +541,6 @@ gui_sdr_gps_sim/
 │   │   ├── mod.rs           Per-frame update(); polls background tasks
 │   │   ├── chrome.rs        Menu bar, sidebar, central-panel dispatch
 │   │   ├── widgets.rs       Shared headings, tables, map zoom controls
-│   │   ├── home.rs          Home page
 │   │   ├── route.rs         Create UMF Route page
 │   │   ├── waypoints.rs     Manage Waypoints page
 │   │   ├── library.rs       Manage UMF Routes page
@@ -608,6 +607,14 @@ cargo build --release
 # Run all CI checks (format, lint, tests)
 bash check.sh
 ```
+
+On Windows, run `.\build.ps1` or use the default VS Code build task to build
+`target\release\gui_sdr_gps_sim.exe`. Rust and the MSVC C++ build tools are required.
+
+Maps use OpenStreetMap tiles in light mode and keyless OpenFreeMap tiles based on
+OpenStreetMap data in dark mode. The last coordinates and RINEX selection for each
+simulation mode, as well as static and interactive map views, are restored when
+the application restarts.
 
 ---
 
