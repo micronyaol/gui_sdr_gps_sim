@@ -171,6 +171,8 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the ORS API, set a speed, and click *Generate User Motion File*.
 4. **Select the route** — back on the GPS Simulator page, click the route in the Route Library table.
 5. **Click Start** — the simulation begins. Watch the position marker move along the route on the live map.
+
+On map pages, drag the vertical divider to resize the map and controls. The controls scroll independently.
 6. **Check your GNSS receiver** — it should start acquiring satellites and reporting a position within 30–60 seconds, depending on the device. Multi-constellation receivers may acquire faster thanks to the additional BeiDou and Galileo signals.
 
 ---

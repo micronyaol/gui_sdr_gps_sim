@@ -6,7 +6,7 @@ use walkers::{HttpTiles, Map, lat_lon};
 
 use crate::app::{AppStatus, MyApp, RouteSource};
 use crate::map_plugin::{ClickCapturePlugin, PolylinePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, page_heading};
+use crate::ui::widgets::{add_map_zoom_controls, map_split, page_heading};
 
 /// Available `ORS` routing profiles as `(api_id, display_label)` pairs.
 pub(crate) const ORS_PROFILES: &[(&str, &str)] = &[
@@ -75,9 +75,8 @@ pub(crate) fn show_map_widget(
     .with_plugin(WaypointMarkerPlugin { markers })
     .with_plugin(ClickCapturePlugin { out: map_clicked });
 
-    let available_width = ui.available_width();
-    let map_response = ui.add_sized([available_width, 300.0], map);
-    add_map_zoom_controls(ui.ctx(), map_response.rect, "route_map_zoom", map_memory);
+    let map_response = ui.add_sized(ui.available_size(), map);
+    add_map_zoom_controls(ui, map_response.rect, "route_map_zoom", map_memory);
 }
 
 /// Shows a popup anchored to the click position with coordinate assignment buttons.
@@ -164,20 +163,98 @@ pub(crate) fn show_draw_map_widget(
     .with_plugin(ClickCapturePlugin { out: map_clicked })
     .with_plugin(PolylinePlugin { points });
 
-    let available_width = ui.available_width();
-    let map_response = ui.add_sized([available_width, 400.0], map);
-    add_map_zoom_controls(ui.ctx(), map_response.rect, "draw_map_zoom", map_memory);
+    let map_response = ui.add_sized(ui.available_size(), map);
+    add_map_zoom_controls(ui, map_response.rect, "draw_map_zoom", map_memory);
+}
+
+pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> RoutePageActions {
+    let mut actions = RoutePageActions::default();
+    page_heading(ui, "UMF Route Creator");
+    map_split(
+        ui,
+        "route_creator_split",
+        &mut (app, &mut actions),
+        |state, ui| show_route_map(state.0, ui, state.1),
+        |state, ui| show_route_controls(state.0, ui, state.1),
+    );
+    actions
+}
+
+fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageActions) {
+    match app.route_source {
+        RouteSource::OrsApi => {
+            // ── Map widget ────────────────────────────────────────────────────
+            // Build markers from the current text fields before taking mutable
+            // borrows on map_tiles / map_memory.
+            // Start = green, via = orange, end = red.
+            let mut markers: Vec<(walkers::Position, egui::Color32)> = Vec::new();
+            if let Ok(c) = crate::geo::parse_coords(&app.start.text) {
+                if let [lat, lon, ..] = c.as_slice() {
+                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(50, 200, 50)));
+                }
+            }
+            for via in &app.viapoints {
+                if let Ok(c) = crate::geo::parse_coords(&via.text) {
+                    if let [lat, lon, ..] = c.as_slice() {
+                        markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
+                    }
+                }
+            }
+            if let Ok(c) = crate::geo::parse_coords(&app.end.text) {
+                if let [lat, lon, ..] = c.as_slice() {
+                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(220, 50, 50)));
+                }
+            }
+
+            ensure_map_tiles(app, ui.ctx());
+            show_map_widget(
+                &mut app.map_tiles,
+                &mut app.map_memory,
+                &mut app.map_clicked,
+                &markers,
+                ui,
+            );
+            if app.map_clicked.is_some() {
+                if let Some(click) = app.map_clicked.take() {
+                    let dismissed = show_map_click_popup(ui, &click, actions);
+                    if !dismissed {
+                        app.map_clicked = Some(click);
+                    }
+                }
+            }
+        }
+        RouteSource::DrawImport => {
+            ensure_draw_map_tiles(app, ui.ctx());
+
+            // Clone points so we can borrow map tile/memory fields separately.
+            let points: Vec<walkers::Position> = app.draw_route_points.clone();
+
+            show_draw_map_widget(
+                &mut app.draw_map_tiles,
+                &mut app.draw_map_memory,
+                &mut app.draw_map_clicked,
+                &points,
+                ui,
+            );
+
+            // Appending a clicked position is safe here: the map widget's mutable
+            // borrows have already been released.
+            if let Some(click) = app.draw_map_clicked.take() {
+                app.draw_route_points.push(click.position);
+                app.draw_route_status = None;
+            }
+        }
+        RouteSource::GeoJsonFile | RouteSource::ImportKmlGpx => {
+            ui.label("Select ORS API or Draw route to use the map.");
+        }
+    }
 }
 
 #[expect(
     clippy::too_many_lines,
-    reason = "three source modes (ORS API / GeoJSON file / Draw+Import) with their own sub-sections make this inherently long"
+    reason = "route controls cover four source modes"
 )]
-pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> RoutePageActions {
-    let mut actions = RoutePageActions::default();
-
-    page_heading(ui, "UMF Route Creator");
-
+fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageActions) {
     ui.horizontal(|ui| {
         ui.label("Route name:")
             .on_hover_text("Name used for the output files: {name}.csv and {name}.geojson.");
@@ -301,46 +378,6 @@ pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> Rout
             });
 
             ui.separator();
-
-            // ── Map widget ────────────────────────────────────────────────────
-            // Build markers from the current text fields before taking mutable
-            // borrows on map_tiles / map_memory.
-            // Start = green, via = orange, end = red.
-            let mut markers: Vec<(walkers::Position, egui::Color32)> = Vec::new();
-            if let Ok(c) = crate::geo::parse_coords(&app.start.text) {
-                if let [lat, lon, ..] = c.as_slice() {
-                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(50, 200, 50)));
-                }
-            }
-            for via in &app.viapoints {
-                if let Ok(c) = crate::geo::parse_coords(&via.text) {
-                    if let [lat, lon, ..] = c.as_slice() {
-                        markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
-                    }
-                }
-            }
-            if let Ok(c) = crate::geo::parse_coords(&app.end.text) {
-                if let [lat, lon, ..] = c.as_slice() {
-                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(220, 50, 50)));
-                }
-            }
-
-            ensure_map_tiles(app, ui.ctx());
-            show_map_widget(
-                &mut app.map_tiles,
-                &mut app.map_memory,
-                &mut app.map_clicked,
-                &markers,
-                ui,
-            );
-            if app.map_clicked.is_some() {
-                if let Some(click) = app.map_clicked.take() {
-                    let dismissed = show_map_click_popup(ui, &click, &mut actions);
-                    if !dismissed {
-                        app.map_clicked = Some(click);
-                    }
-                }
-            }
         }
 
         RouteSource::GeoJsonFile => {
@@ -414,26 +451,6 @@ pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> Rout
             }
 
             ui.separator();
-
-            ensure_draw_map_tiles(app, ui.ctx());
-
-            // Clone points so we can borrow map tile/memory fields separately.
-            let points: Vec<walkers::Position> = app.draw_route_points.clone();
-
-            show_draw_map_widget(
-                &mut app.draw_map_tiles,
-                &mut app.draw_map_memory,
-                &mut app.draw_map_clicked,
-                &points,
-                ui,
-            );
-
-            // Appending a clicked position is safe here: the map widget's mutable
-            // borrows have already been released.
-            if let Some(click) = app.draw_map_clicked.take() {
-                app.draw_route_points.push(click.position);
-                app.draw_route_status = None;
-            }
 
             ui.separator();
 
@@ -534,6 +551,4 @@ pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> Rout
             ui.colored_label(egui::Color32::RED, format!("Error: {msg}"));
         }
     }
-
-    actions
 }

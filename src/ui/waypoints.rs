@@ -6,7 +6,7 @@ use walkers::{HttpTiles, Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, page_heading, sortable_header_text};
+use crate::ui::widgets::{add_map_zoom_controls, map_split, page_heading, sortable_header_text};
 use crate::waypoint::Waypoint;
 
 /// Deferred mutations requested by the waypoint-manager page UI.
@@ -24,79 +24,85 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
 
     page_heading(ui, "Waypoint Manager");
 
-    ui.horizontal(|ui| {
-        ui.label("Filter:")
-            .on_hover_text("Type to filter the waypoint list by name, location, or category.");
-        ui.add(
-            egui::TextEdit::singleline(&mut app.filter_text)
-                .hint_text("Search by name or location…")
-                .desired_width(220.0),
-        )
-        .on_hover_text("Filter waypoints by name, location, or category (case-insensitive).");
-    });
-
-    ui.add_space(4.0);
-    show_waypoint_table(app, ui, &mut actions);
-    ui.add_space(6.0);
-
-    // ── Waypoint map ─────────────────────────────────────────────────────────
-    // Build marker list before borrowing map fields.
-    let mut markers: Vec<(walkers::Position, egui::Color32)> = Vec::new();
-    if let Some(idx) = app.wp_selected_row {
-        if let Some(wp) = app.waypoints.get(idx) {
-            markers.push((
-                lat_lon(wp.lat, wp.lon),
-                egui::Color32::from_rgb(70, 150, 255),
-            ));
-        }
-    }
-    if app.editing_index.is_some() {
-        if let Ok(coords) = crate::geo::parse_coords(&app.new_waypoint_coords) {
-            if let [lat, lon, ..] = coords.as_slice() {
-                markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
-            }
-        }
-    }
-
-    ensure_wp_map_tiles(app, ui.ctx());
-    show_wp_map_widget(
-        &mut app.wp_map_tiles,
-        &mut app.wp_map_memory,
-        &mut app.wp_map_clicked,
-        &markers,
+    map_split(
         ui,
+        "waypoint_split",
+        &mut (app, &mut actions),
+        |state, ui| {
+            let app = &mut *state.0;
+            let mut markers = Vec::new();
+            if let Some(wp) = app.wp_selected_row.and_then(|idx| app.waypoints.get(idx)) {
+                markers.push((
+                    lat_lon(wp.lat, wp.lon),
+                    egui::Color32::from_rgb(70, 150, 255),
+                ));
+            }
+            if app.editing_index.is_some() {
+                if let Ok(coords) = crate::geo::parse_coords(&app.new_waypoint_coords) {
+                    if let [lat, lon, ..] = coords.as_slice() {
+                        markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
+                    }
+                }
+            }
+            ensure_wp_map_tiles(app, ui.ctx());
+            show_wp_map_widget(
+                &mut app.wp_map_tiles,
+                &mut app.wp_map_memory,
+                &mut app.wp_map_clicked,
+                &markers,
+                ui,
+            );
+            if let Some(click) = app.wp_map_clicked.take() {
+                app.new_waypoint_coords =
+                    format!("{:.6}, {:.6}", click.position.y(), click.position.x());
+                app.new_waypoint_coord_error = None;
+            }
+        },
+        |state, ui| {
+            let app = &mut *state.0;
+            let actions = &mut *state.1;
+            ui.horizontal(|ui| {
+                ui.label("Filter:").on_hover_text(
+                    "Type to filter the waypoint list by name, location, or category.",
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.filter_text)
+                        .hint_text("Search by name or location…")
+                        .desired_width(220.0),
+                )
+                .on_hover_text(
+                    "Filter waypoints by name, location, or category (case-insensitive).",
+                );
+            });
+
+            ui.add_space(4.0);
+            show_waypoint_table(app, ui, actions);
+            ui.add_space(6.0);
+
+            ui.add_space(8.0);
+
+            ui.group(|ui| {
+                let heading = if app.editing_index.is_some() {
+                    "Edit Waypoint"
+                } else {
+                    "Add New Waypoint"
+                };
+                ui.heading(heading);
+                ui.add_space(4.0);
+                show_add_waypoint_form(app, ui);
+            });
+
+            ui.add_space(8.0);
+
+            if ui
+                .button("Save Changes")
+                .on_hover_text("Persist all waypoints to disk (waypoint/ directory).")
+                .clicked()
+            {
+                actions.save = true;
+            }
+        },
     );
-
-    // A click on the map fills the coordinates field.
-    if let Some(click) = app.wp_map_clicked.take() {
-        let lat = click.position.y();
-        let lon = click.position.x();
-        app.new_waypoint_coords = format!("{lat:.6}, {lon:.6}");
-        app.new_waypoint_coord_error = None;
-    }
-
-    ui.add_space(8.0);
-
-    ui.group(|ui| {
-        let heading = if app.editing_index.is_some() {
-            "Edit Waypoint"
-        } else {
-            "Add New Waypoint"
-        };
-        ui.heading(heading);
-        ui.add_space(4.0);
-        show_add_waypoint_form(app, ui);
-    });
-
-    ui.add_space(8.0);
-
-    if ui
-        .button("Save Changes")
-        .on_hover_text("Persist all waypoints to disk (waypoint/ directory).")
-        .clicked()
-    {
-        actions.save = true;
-    }
 
     actions
 }
@@ -130,8 +136,8 @@ pub(crate) fn show_wp_map_widget(
     .with_plugin(WaypointMarkerPlugin { markers });
 
     let available_width = ui.available_width();
-    let map_response = ui.add_sized([available_width, 250.0], map);
-    add_map_zoom_controls(ui.ctx(), map_response.rect, "wp_map_zoom", map_memory);
+    let map_response = ui.add_sized([available_width, ui.available_height()], map);
+    add_map_zoom_controls(ui, map_response.rect, "wp_map_zoom", map_memory);
 }
 
 #[expect(

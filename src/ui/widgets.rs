@@ -18,6 +18,38 @@ pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {
     }
 }
 
+pub(crate) fn map_split<T>(
+    ui: &mut egui::Ui,
+    id: &str,
+    state: &mut T,
+    map: impl FnOnce(&mut T, &mut egui::Ui),
+    controls: impl FnOnce(&mut T, &mut egui::Ui),
+) {
+    let width = ui.available_width();
+    let height = (ui.clip_rect().bottom() - ui.cursor().top() - ui.spacing().item_spacing.y - 2.0)
+        .max(150.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            egui::SidePanel::left(egui::Id::new(id))
+                .resizable(true)
+                .default_width(width * 0.5)
+                .width_range(120.0..=(width - 120.0).max(120.0))
+                .show_inside(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    map(state, ui);
+                });
+            egui::CentralPanel::default().show_inside(ui, |ui| {
+                egui::ScrollArea::both()
+                    .id_salt(egui::Id::new(id).with("controls"))
+                    .auto_shrink([false; 2])
+                    .show(ui, |ui| controls(state, ui));
+            });
+        },
+    );
+}
+
 fn dark_map_style() -> walkers::Style {
     serde_json::from_str(
         r##"{"layers":[
@@ -41,16 +73,20 @@ fn dark_map_style() -> walkers::Style {
 /// The buttons are rendered inside a semi-transparent floating [`egui::Area`] so
 /// they stay on top of the map tiles.  `id` must be unique per map instance.
 pub(crate) fn add_map_zoom_controls(
-    ctx: &egui::Context,
+    parent: &egui::Ui,
     map_rect: egui::Rect,
     id: &str,
     map_memory: &mut walkers::MapMemory,
 ) {
+    let ctx = parent.ctx();
+    let clip_rect = parent.clip_rect().intersect(map_rect);
     egui::Area::new(egui::Id::new(id))
         .fixed_pos(map_rect.min + egui::vec2(8.0, 8.0))
+        .constrain(false)
         .order(egui::Order::Foreground)
         .interactable(true)
         .show(ctx, |ui| {
+            ui.set_clip_rect(clip_rect);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(28.0);
                 if ui.button(" + ").on_hover_text("Zoom in").clicked() {
@@ -62,14 +98,15 @@ pub(crate) fn add_map_zoom_controls(
             });
         });
     egui::Area::new(egui::Id::new(id).with("attribution"))
-        .anchor(
-            egui::Align2::RIGHT_BOTTOM,
-            map_rect.right_bottom().to_vec2() - ctx.content_rect().right_bottom().to_vec2(),
-        )
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .fixed_pos(map_rect.right_bottom())
+        .constrain(false)
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
+            ui.set_clip_rect(clip_rect);
+            ui.set_max_width(map_rect.width().max(0.0));
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.hyperlink_to(
                         "© OpenStreetMap contributors",
                         "https://www.openstreetmap.org/copyright",

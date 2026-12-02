@@ -245,6 +245,7 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
 
     egui::CentralPanel::default().show(ctx, |ui| {
         egui::ScrollArea::vertical()
+            .id_salt(format!("page_scroll_{current_mode:?}"))
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 match current_mode {

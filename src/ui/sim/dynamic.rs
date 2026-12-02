@@ -8,13 +8,88 @@ use walkers::{Map, lat_lon};
 use crate::app::MyApp;
 use crate::map_plugin::{RouteLinePlugin, WaypointMarkerPlugin};
 use crate::ui::sim::settings::sim_file_row;
-use crate::ui::widgets::{add_map_zoom_controls, format_duration, section_title};
+use crate::ui::widgets::{add_map_zoom_controls, format_duration, map_split, section_title};
+
+pub(crate) fn show_sim_dynamic_tab(app: &mut MyApp, ui: &mut egui::Ui) {
+    app.load_library();
+    map_split(
+        ui,
+        "sim_dynamic_map_split",
+        app,
+        show_dynamic_map,
+        show_dynamic_controls,
+    );
+}
+
+fn show_dynamic_map(app: &mut MyApp, ui: &mut egui::Ui) {
+    // ── Route preview / live-tracking map ─────────────────────────────────────
+    {
+        let state = match app.sim_state.lock() {
+            Ok(g) => g.clone(),
+            Err(_) => crate::simulator::SimState::default(),
+        };
+        let running =
+            app.sim_thread.is_some() || state.status == crate::simulator::SimStatus::Running;
+
+        // Compute the current geographic position from simulation progress.
+        let current_pos: Option<walkers::Position> = if running || state.total_steps > 0 {
+            interpolate_route_pos(
+                &app.sim_lib_route_points,
+                state.current_step,
+                state.total_steps,
+            )
+        } else {
+            None
+        };
+
+        // While running, keep the map centred on the moving marker.
+        if running {
+            if let Some(pos) = current_pos {
+                app.sim_lib_map_memory.center_at(pos);
+            }
+        }
+
+        if app.sim_lib_map_tiles.is_none() {
+            app.sim_lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+        }
+
+        let route_pts: Vec<walkers::Position> = app.sim_lib_route_points.clone();
+        let marker_pts: Vec<(walkers::Position, egui::Color32)> = current_pos
+            .map(|p| vec![(p, egui::Color32::from_rgb(0, 180, 255))])
+            .unwrap_or_default();
+
+        let map = Map::new(
+            app.sim_lib_map_tiles
+                .as_mut()
+                .map(|t| t as &mut dyn walkers::Tiles),
+            &mut app.sim_lib_map_memory,
+            app.sim_lib_route_points
+                .first()
+                .copied()
+                .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817)),
+        )
+        .zoom_gesture(false)
+        .panning(false)
+        .with_plugin(RouteLinePlugin { points: &route_pts })
+        .with_plugin(WaypointMarkerPlugin {
+            markers: &marker_pts,
+        });
+
+        let map_response = ui.add_sized(ui.available_size(), map);
+        add_map_zoom_controls(
+            ui,
+            map_response.rect,
+            "sim_dyn_map_zoom",
+            &mut app.sim_lib_map_memory,
+        );
+    }
+}
 
 #[expect(
     clippy::too_many_lines,
     reason = "dynamic tab: RINEX file group, route library table, map preview with live position, control buttons, and status panel"
 )]
-pub(crate) fn show_sim_dynamic_tab(app: &mut MyApp, ui: &mut egui::Ui) {
+fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     use std::sync::atomic::Ordering;
 
     // Ensure the library is loaded (no-op after first call).
@@ -182,71 +257,6 @@ pub(crate) fn show_sim_dynamic_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             }
         })
     });
-
-    ui.add_space(6.0);
-
-    // ── Route preview / live-tracking map ─────────────────────────────────────
-    if !app.sim_lib_route_points.is_empty() {
-        let state = match app.sim_state.lock() {
-            Ok(g) => g.clone(),
-            Err(_) => crate::simulator::SimState::default(),
-        };
-        let running =
-            app.sim_thread.is_some() || state.status == crate::simulator::SimStatus::Running;
-
-        // Compute the current geographic position from simulation progress.
-        let current_pos: Option<walkers::Position> = if running || state.total_steps > 0 {
-            interpolate_route_pos(
-                &app.sim_lib_route_points,
-                state.current_step,
-                state.total_steps,
-            )
-        } else {
-            None
-        };
-
-        // While running, keep the map centred on the moving marker.
-        if running {
-            if let Some(pos) = current_pos {
-                app.sim_lib_map_memory.center_at(pos);
-            }
-        }
-
-        if app.sim_lib_map_tiles.is_none() {
-            app.sim_lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
-        }
-
-        let route_pts: Vec<walkers::Position> = app.sim_lib_route_points.clone();
-        let marker_pts: Vec<(walkers::Position, egui::Color32)> = current_pos
-            .map(|p| vec![(p, egui::Color32::from_rgb(0, 180, 255))])
-            .unwrap_or_default();
-
-        let map = Map::new(
-            app.sim_lib_map_tiles
-                .as_mut()
-                .map(|t| t as &mut dyn walkers::Tiles),
-            &mut app.sim_lib_map_memory,
-            app.sim_lib_route_points
-                .first()
-                .copied()
-                .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817)),
-        )
-        .zoom_gesture(false)
-        .panning(false)
-        .with_plugin(RouteLinePlugin { points: &route_pts })
-        .with_plugin(WaypointMarkerPlugin {
-            markers: &marker_pts,
-        });
-
-        let w = ui.available_width();
-        let map_response = ui.add_sized([w, 260.0], map);
-        add_map_zoom_controls(
-            ui.ctx(),
-            map_response.rect,
-            "sim_dyn_map_zoom",
-            &mut app.sim_lib_map_memory,
-        );
-    }
 
     ui.add_space(6.0);
 

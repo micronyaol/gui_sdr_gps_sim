@@ -5,7 +5,7 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{EditableRoutePlugin, RouteLinePlugin};
-use crate::ui::widgets::{add_map_zoom_controls, format_duration, page_heading};
+use crate::ui::widgets::{add_map_zoom_controls, format_duration, map_split, page_heading};
 
 /// Deferred mutations requested by the route-manager page.
 #[derive(Default)]
@@ -22,6 +22,10 @@ pub(crate) struct RouteLibraryActions {
     pub(crate) open_in_draw: bool,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "route preview and editor share page actions"
+)]
 pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibraryActions {
     let mut actions = RouteLibraryActions::default();
 
@@ -34,72 +38,74 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
             .unwrap_or_default();
 
         page_heading(ui, &format!("Edit Route: {route_name}"));
-        ui.label(
+        map_split(
+            ui,
+            "library_edit_split",
+            &mut (app, &mut actions),
+            |state, ui| {
+                let app = &mut *state.0;
+                if app.lib_edit_map_tiles.is_none() {
+                    app.lib_edit_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+                }
+                let center = app
+                    .lib_edit_points
+                    .first()
+                    .copied()
+                    .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817));
+                let map = Map::new(
+                    app.lib_edit_map_tiles
+                        .as_mut()
+                        .map(|t| t as &mut dyn walkers::Tiles),
+                    &mut app.lib_edit_map_memory,
+                    center,
+                )
+                .zoom_gesture(false)
+                .panning(false)
+                .with_plugin(EditableRoutePlugin {
+                    points: &mut app.lib_edit_points,
+                });
+                let map_response = ui.add_sized(ui.available_size(), map);
+                add_map_zoom_controls(
+                    ui,
+                    map_response.rect,
+                    "lib_edit_map_zoom",
+                    &mut app.lib_edit_map_memory,
+                );
+            },
+            |state, ui| {
+                let app = &mut *state.0;
+                let actions = &mut *state.1;
+                ui.label(
             egui::RichText::new(
                 "Drag vertices to reposition them.  Click on the map to add a point at the end.",
             )
             .weak(),
         );
 
-        let n = app.lib_edit_points.len();
-        ui.label(format!("{n} point{}", if n == 1 { "" } else { "s" }));
+                let n = app.lib_edit_points.len();
+                ui.label(format!("{n} point{}", if n == 1 { "" } else { "s" }));
 
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui
-                .button("Done")
-                .on_hover_text("Finish editing and return to the route library view.")
-                .clicked()
-            {
-                actions.done_editing = true;
-            }
-            if ui
-                .add_enabled(n >= 2, egui::Button::new("Open in Draw Route"))
-                .on_hover_text(
-                    "Transfer the edited route to Create UMF Route → Draw route \
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Done")
+                        .on_hover_text("Finish editing and return to the route library view.")
+                        .clicked()
+                    {
+                        actions.done_editing = true;
+                    }
+                    if ui
+                        .add_enabled(n >= 2, egui::Button::new("Open in Draw Route"))
+                        .on_hover_text(
+                            "Transfer the edited route to Create UMF Route → Draw route \
                      so it can be re-segmentized and saved as a new CSV.",
-                )
-                .clicked()
-            {
-                actions.open_in_draw = true;
-            }
-        });
-
-        ui.add_space(4.0);
-        ui.separator();
-
-        // ── Editable map ──────────────────────────────────────────────────
-        if app.lib_edit_map_tiles.is_none() {
-            app.lib_edit_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
-        }
-
-        let center = app
-            .lib_edit_points
-            .first()
-            .copied()
-            .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817));
-
-        // Borrow three disjoint fields of `app` simultaneously.
-        let map = Map::new(
-            app.lib_edit_map_tiles
-                .as_mut()
-                .map(|t| t as &mut dyn walkers::Tiles),
-            &mut app.lib_edit_map_memory,
-            center,
-        )
-        .zoom_gesture(false)
-        .panning(false)
-        .with_plugin(EditableRoutePlugin {
-            points: &mut app.lib_edit_points,
-        });
-
-        let w = ui.available_width();
-        let map_response = ui.add_sized([w, 420.0], map);
-        add_map_zoom_controls(
-            ui.ctx(),
-            map_response.rect,
-            "lib_edit_map_zoom",
-            &mut app.lib_edit_map_memory,
+                        )
+                        .clicked()
+                    {
+                        actions.open_in_draw = true;
+                    }
+                });
+            },
         );
 
         return actions;
@@ -108,41 +114,43 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
     // ── Normal library view ───────────────────────────────────────────────────
     page_heading(ui, "Manage UMF Routes");
 
-    ui.separator();
+    map_split(
+        ui,
+        "library_split",
+        &mut (app, &mut actions),
+        |state, ui| {
+            let app = &mut *state.0;
+            if app.lib_map_tiles.is_none() {
+                app.lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+            }
 
-    show_library_table(app, ui, &mut actions);
+            let points: Vec<walkers::Position> = app.lib_route_points.clone();
+            let map = walkers::Map::new(
+                app.lib_map_tiles
+                    .as_mut()
+                    .map(|t| t as &mut dyn walkers::Tiles),
+                &mut app.lib_map_memory,
+                lat_lon(52.37308687621991, 4.893432625781817),
+            )
+            .zoom_gesture(false)
+            .panning(false)
+            .with_plugin(RouteLinePlugin { points: &points });
 
-    ui.separator();
-
-    // ── Route preview map ─────────────────────────────────────────────────
-    if app.lib_map_tiles.is_none() {
-        app.lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
-    }
-
-    let points: Vec<walkers::Position> = app.lib_route_points.clone();
-    let map = walkers::Map::new(
-        app.lib_map_tiles
-            .as_mut()
-            .map(|t| t as &mut dyn walkers::Tiles),
-        &mut app.lib_map_memory,
-        lat_lon(52.37308687621991, 4.893432625781817),
-    )
-    .zoom_gesture(false)
-    .panning(false)
-    .with_plugin(RouteLinePlugin { points: &points });
-
-    let w = ui.available_width();
-    let map_response = ui.add_sized([w, 300.0], map);
-    add_map_zoom_controls(
-        ui.ctx(),
-        map_response.rect,
-        "lib_map_zoom",
-        &mut app.lib_map_memory,
+            let map_response = ui.add_sized(ui.available_size(), map);
+            add_map_zoom_controls(
+                ui,
+                map_response.rect,
+                "lib_map_zoom",
+                &mut app.lib_map_memory,
+            );
+        },
+        |state, ui| {
+            show_library_table(state.0, ui, state.1);
+            if state.0.lib_route_points.is_empty() {
+                ui.label(egui::RichText::new("Select a route to preview it on the map.").weak());
+            }
+        },
     );
-
-    if app.lib_route_points.is_empty() {
-        ui.label(egui::RichText::new("Select a route above to preview it on the map.").weak());
-    }
 
     actions
 }

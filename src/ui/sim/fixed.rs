@@ -6,13 +6,77 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, section_title};
+use crate::ui::widgets::{add_map_zoom_controls, map_split, section_title};
+
+pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
+    if !app.waypoints_loaded {
+        app.load_waypoints();
+    }
+    map_split(
+        ui,
+        "sim_static_split",
+        app,
+        show_static_map,
+        show_static_controls,
+    );
+}
+
+fn show_static_map(app: &mut MyApp, ui: &mut egui::Ui) {
+    if app.sim_static_map_tiles.is_none() {
+        app.sim_static_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+    }
+    let marker: Vec<_> = app
+        .sim_static_wp_selected_row
+        .and_then(|i| app.waypoints.get(i))
+        .map(|wp| {
+            vec![(
+                lat_lon(wp.lat, wp.lon),
+                egui::Color32::from_rgb(70, 150, 255),
+            )]
+        })
+        .unwrap_or_default();
+    let pos = lat_lon(
+        app.sim_static_lat
+            .trim()
+            .parse()
+            .unwrap_or(52.373_086_876_219_91),
+        app.sim_static_lon
+            .trim()
+            .parse()
+            .unwrap_or(4.893_432_625_781_817),
+    );
+    let map = Map::new(
+        app.sim_static_map_tiles
+            .as_mut()
+            .map(|t| t as &mut dyn walkers::Tiles),
+        &mut app.sim_static_map_memory,
+        pos,
+    )
+    .zoom_gesture(false)
+    .panning(false)
+    .with_plugin(ClickCapturePlugin {
+        out: &mut app.sim_static_map_clicked,
+    })
+    .with_plugin(WaypointMarkerPlugin { markers: &marker });
+    let response = ui.add_sized(ui.available_size(), map);
+    add_map_zoom_controls(
+        ui,
+        response.rect,
+        "sim_static_map_zoom",
+        &mut app.sim_static_map_memory,
+    );
+    if let Some(click) = app.sim_static_map_clicked.take() {
+        app.sim_static_lat = format!("{:.6}", click.position.y());
+        app.sim_static_lon = format!("{:.6}", click.position.x());
+        app.sim_static_wp_selected_row = None;
+    }
+}
 
 #[expect(
     clippy::too_many_lines,
     reason = "static tab: RINEX file group, waypoint picker, map, position group, control buttons, and status panel"
 )]
-pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
+fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     use std::sync::atomic::Ordering;
 
     ui.add_space(4.0);
@@ -157,62 +221,6 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     }
 
     ui.add_space(4.0);
-
-    // ── Waypoint map ──────────────────────────────────────────────────────────
-    if app.sim_static_map_tiles.is_none() {
-        app.sim_static_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
-    }
-
-    let marker: Vec<(walkers::Position, egui::Color32)> = app
-        .sim_static_wp_selected_row
-        .and_then(|i| waypoints_snap.get(i))
-        .map(|wp| {
-            vec![(
-                lat_lon(wp.lat, wp.lon),
-                egui::Color32::from_rgb(70, 150, 255),
-            )]
-        })
-        .unwrap_or_default();
-
-    let my_pos = lat_lon(
-        app.sim_static_lat
-            .trim()
-            .parse()
-            .unwrap_or(52.373_086_876_219_91),
-        app.sim_static_lon
-            .trim()
-            .parse()
-            .unwrap_or(4.893_432_625_781_817),
-    );
-    let sim_static_map = Map::new(
-        app.sim_static_map_tiles
-            .as_mut()
-            .map(|t| t as &mut dyn walkers::Tiles),
-        &mut app.sim_static_map_memory,
-        my_pos,
-    )
-    .zoom_gesture(false)
-    .panning(false)
-    .with_plugin(ClickCapturePlugin {
-        out: &mut app.sim_static_map_clicked,
-    })
-    .with_plugin(WaypointMarkerPlugin { markers: &marker });
-
-    let available_width = ui.available_width();
-    let map_resp = ui.add_sized([available_width, 250.0], sim_static_map);
-    add_map_zoom_controls(
-        ui.ctx(),
-        map_resp.rect,
-        "sim_static_map_zoom",
-        &mut app.sim_static_map_memory,
-    );
-
-    // A click on the map fills the position fields (deselects table row).
-    if let Some(click) = app.sim_static_map_clicked.take() {
-        app.sim_static_lat = format!("{:.6}", click.position.y());
-        app.sim_static_lon = format!("{:.6}", click.position.x());
-        app.sim_static_wp_selected_row = None;
-    }
 
     ui.add_space(8.0);
 

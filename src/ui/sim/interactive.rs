@@ -5,7 +5,7 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, section_title};
+use crate::ui::widgets::{add_map_zoom_controls, map_split, section_title};
 
 /// Compute the initial bearing (degrees, 0–360) from one geographic point to another.
 pub(crate) fn geodetic_bearing(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64) -> f64 {
@@ -111,12 +111,128 @@ pub(crate) fn bearing_dial(ui: &mut egui::Ui, bearing_deg: &mut f64, enabled: bo
     changed
 }
 
+pub(crate) fn show_sim_interactive_tab(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    map_split(
+        ui,
+        "sim_interactive_split",
+        app,
+        show_interactive_map,
+        |app, ui| show_interactive_controls(app, ui, ctx),
+    );
+}
+
+fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
+    let running = app.sim_interactive_thread.is_some();
+    // ── Live map ──────────────────────────────────────────────────────────────
+    {
+        let map_state = match app.sim_interactive_state.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => crate::simulator::SimState::default(),
+        };
+
+        let live_pos: Option<walkers::Position> =
+            if map_state.lat_deg != 0.0 || map_state.lon_deg != 0.0 {
+                Some(lat_lon(map_state.lat_deg, map_state.lon_deg))
+            } else {
+                None
+            };
+
+        let center_pos = live_pos.unwrap_or_else(|| {
+            let lat = app
+                .sim_interactive_lat
+                .trim()
+                .parse::<f64>()
+                .unwrap_or(52.373_086);
+            let lon = app
+                .sim_interactive_lon
+                .trim()
+                .parse::<f64>()
+                .unwrap_or(4.893_433);
+            lat_lon(lat, lon)
+        });
+
+        // Follow live position while running.
+        if running {
+            if let Some(pos) = live_pos {
+                app.sim_interactive_map_memory.center_at(pos);
+            }
+        }
+
+        let markers: Vec<(walkers::Position, egui::Color32)> = live_pos
+            .map(|p| vec![(p, egui::Color32::from_rgb(70, 150, 255))])
+            .unwrap_or_default();
+
+        if app.sim_interactive_map_tiles.is_none() {
+            app.sim_interactive_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+        }
+
+        let map = Map::new(
+            app.sim_interactive_map_tiles
+                .as_mut()
+                .map(|t| t as &mut dyn walkers::Tiles),
+            &mut app.sim_interactive_map_memory,
+            center_pos,
+        )
+        .zoom_gesture(false)
+        .panning(false)
+        .with_plugin(ClickCapturePlugin {
+            out: &mut app.sim_interactive_map_clicked,
+        })
+        .with_plugin(WaypointMarkerPlugin { markers: &markers });
+
+        let map_resp = ui.add_sized(ui.available_size(), map);
+        add_map_zoom_controls(
+            ui,
+            map_resp.rect,
+            "sim_interactive_map_zoom",
+            &mut app.sim_interactive_map_memory,
+        );
+
+        // Handle map click.
+        if let Some(click) = app.sim_interactive_map_clicked.take() {
+            let to_lat = click.position.y();
+            let to_lon = click.position.x();
+            if running {
+                // While running: steer toward the clicked point.
+                let from_lat = if map_state.lat_deg != 0.0 {
+                    map_state.lat_deg
+                } else {
+                    app.sim_interactive_lat.trim().parse().unwrap_or(0.0)
+                };
+                let from_lon = if map_state.lon_deg != 0.0 {
+                    map_state.lon_deg
+                } else {
+                    app.sim_interactive_lon.trim().parse().unwrap_or(0.0)
+                };
+                #[expect(
+                    clippy::unwrap_used,
+                    reason = "mutex poison means a prior panic; best-effort bearing update"
+                )]
+                let mut ist = app.sim_interactive_istate.lock().unwrap();
+                ist.bearing_deg = geodetic_bearing(from_lat, from_lon, to_lat, to_lon);
+                if ist.speed_ms < 0.5 {
+                    ist.speed_ms = 5.0;
+                }
+            } else {
+                // Not running: always fill starting position with the clicked coordinates.
+                app.sim_interactive_lat = format!("{to_lat:.6}");
+                app.sim_interactive_lon = format!("{to_lon:.6}");
+            }
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "interactive tab: RINEX picker, position, motion buttons, map widget, controls, status, satellite table"
 )]
-pub(crate) fn show_sim_interactive_tab(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let running = app.sim_interactive_thread.is_some();
+    ui.label(
+        egui::RichText::new("Click the map to set the starting position or steer while running.")
+            .small()
+            .weak(),
+    );
 
     // ── Process key events while running ─────────────────────────────────────
     if running {
@@ -401,115 +517,6 @@ pub(crate) fn show_sim_interactive_tab(app: &mut MyApp, ui: &mut egui::Ui, ctx: 
                 .small()
                 .color(egui::Color32::YELLOW),
         );
-    }
-
-    ui.add_space(8.0);
-
-    // ── Live map ──────────────────────────────────────────────────────────────
-    {
-        let map_state = match app.sim_interactive_state.lock() {
-            Ok(guard) => guard.clone(),
-            Err(_) => crate::simulator::SimState::default(),
-        };
-
-        let live_pos: Option<walkers::Position> =
-            if map_state.lat_deg != 0.0 || map_state.lon_deg != 0.0 {
-                Some(lat_lon(map_state.lat_deg, map_state.lon_deg))
-            } else {
-                None
-            };
-
-        let center_pos = live_pos.unwrap_or_else(|| {
-            let lat = app
-                .sim_interactive_lat
-                .trim()
-                .parse::<f64>()
-                .unwrap_or(52.373_086);
-            let lon = app
-                .sim_interactive_lon
-                .trim()
-                .parse::<f64>()
-                .unwrap_or(4.893_433);
-            lat_lon(lat, lon)
-        });
-
-        // Follow live position while running.
-        if running {
-            if let Some(pos) = live_pos {
-                app.sim_interactive_map_memory.center_at(pos);
-            }
-        }
-
-        let markers: Vec<(walkers::Position, egui::Color32)> = live_pos
-            .map(|p| vec![(p, egui::Color32::from_rgb(70, 150, 255))])
-            .unwrap_or_default();
-
-        if app.sim_interactive_map_tiles.is_none() {
-            app.sim_interactive_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
-        }
-
-        let map = Map::new(
-            app.sim_interactive_map_tiles
-                .as_mut()
-                .map(|t| t as &mut dyn walkers::Tiles),
-            &mut app.sim_interactive_map_memory,
-            center_pos,
-        )
-        .zoom_gesture(false)
-        .panning(false)
-        .with_plugin(ClickCapturePlugin {
-            out: &mut app.sim_interactive_map_clicked,
-        })
-        .with_plugin(WaypointMarkerPlugin { markers: &markers });
-
-        let available_width = ui.available_width();
-        let map_resp = ui.add_sized([available_width, 320.0], map);
-        add_map_zoom_controls(
-            ui.ctx(),
-            map_resp.rect,
-            "sim_interactive_map_zoom",
-            &mut app.sim_interactive_map_memory,
-        );
-
-        ui.label(
-            egui::RichText::new(
-                "Click on the map to steer toward that position (auto-sets speed to 5 m/s if stopped).",
-            )
-            .small()
-            .weak(),
-        );
-
-        // Handle map click.
-        if let Some(click) = app.sim_interactive_map_clicked.take() {
-            let to_lat = click.position.y();
-            let to_lon = click.position.x();
-            if running {
-                // While running: steer toward the clicked point.
-                let from_lat = if map_state.lat_deg != 0.0 {
-                    map_state.lat_deg
-                } else {
-                    app.sim_interactive_lat.trim().parse().unwrap_or(0.0)
-                };
-                let from_lon = if map_state.lon_deg != 0.0 {
-                    map_state.lon_deg
-                } else {
-                    app.sim_interactive_lon.trim().parse().unwrap_or(0.0)
-                };
-                #[expect(
-                    clippy::unwrap_used,
-                    reason = "mutex poison means a prior panic; best-effort bearing update"
-                )]
-                let mut ist = app.sim_interactive_istate.lock().unwrap();
-                ist.bearing_deg = geodetic_bearing(from_lat, from_lon, to_lat, to_lon);
-                if ist.speed_ms < 0.5 {
-                    ist.speed_ms = 5.0;
-                }
-            } else {
-                // Not running: always fill starting position with the clicked coordinates.
-                app.sim_interactive_lat = format!("{to_lat:.6}");
-                app.sim_interactive_lon = format!("{to_lon:.6}");
-            }
-        }
     }
 
     ui.add_space(8.0);
