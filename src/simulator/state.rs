@@ -1,7 +1,7 @@
 //! Types shared between the simulation worker thread and the UI.
 
 /// How the simulated IQ samples are delivered.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SimOutputType {
     /// Transmit via `HackRF` One (USB).
     #[default]

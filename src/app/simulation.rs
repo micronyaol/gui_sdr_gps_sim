@@ -8,6 +8,41 @@ use std::sync::mpsc;
 use crate::app::MyApp;
 
 impl MyApp {
+    /// Analyze a selected navigation file off the UI thread.
+    pub(crate) fn analyze_rinex(&mut self, path: std::path::PathBuf) {
+        let (tx, rx) = mpsc::channel();
+        self.sim_rinex_analysis = Some(rx);
+        self.sim_rinex_dl_error = None;
+        std::thread::spawn(move || {
+            let result = crate::gps_sim::rinex::load(&path.to_string_lossy())
+                .map(|nav| {
+                    let beidou = nav.beidou.iter().flatten().any(|e| e.valid);
+                    let galileo = nav.galileo.iter().flatten().any(|e| e.valid);
+                    crate::app::RinexSelection {
+                        path,
+                        beidou,
+                        galileo,
+                    }
+                })
+                .map_err(|error| format!("Could not analyze RINEX file: {error}"));
+            if tx.send(result).is_err() {
+                log::warn!("RINEX analysis result receiver was dropped");
+            }
+        });
+    }
+
+    pub(crate) fn apply_rinex_selection(
+        &mut self,
+        path: std::path::PathBuf,
+        beidou: bool,
+        galileo: bool,
+    ) {
+        self.sim_rinex_path = Some(path);
+        self.sim_use_beidou = beidou;
+        self.sim_use_galileo = galileo;
+        self.sim_rinex_constellations_initialized = true;
+    }
+
     /// Spawns an async task that downloads today's RINEX nav file from CDDIS.
     ///
     /// The result is delivered via `sim_rinex_download`; the UI polls it each
@@ -17,6 +52,7 @@ impl MyApp {
         self.sim_rinex_download = Some(rx);
         self.sim_rinex_dl_error = None;
         let (doy, year) = crate::rinex::today_doy_year();
+        let format = self.sim_rinex_format;
         // Use a plain OS thread rather than Tokio's spawn_blocking.  On
         // Windows, spawn_blocking threads can interact with the SChannel TLS
         // certificate-verification machinery (CRL/OCSP via WinHTTP/COM),
@@ -24,33 +60,8 @@ impl MyApp {
         // std::thread is fully isolated from both Tokio and the UI thread's
         // COM apartment.
         std::thread::spawn(move || {
-            tx.send(crate::rinex::blocking_download(doy, year)).ok();
-        });
-    }
-
-    /// Spawns a thread that downloads today's RINEX nav file from CDDIS for the
-    /// static simulator.
-    ///
-    /// The result is delivered via `sim_static_rinex_download`; the UI polls it
-    /// each frame and updates `sim_static_rinex_path` on success.
-    pub fn download_rinex_static(&mut self) {
-        let (tx, rx) = mpsc::channel();
-        self.sim_static_rinex_download = Some(rx);
-        self.sim_static_rinex_dl_error = None;
-        let (doy, year) = crate::rinex::today_doy_year();
-        std::thread::spawn(move || {
-            tx.send(crate::rinex::blocking_download(doy, year)).ok();
-        });
-    }
-
-    /// Spawns a background thread to download today's RINEX file for the interactive simulator.
-    pub fn download_rinex_interactive(&mut self) {
-        let (tx, rx) = mpsc::channel();
-        self.sim_interactive_rinex_download = Some(rx);
-        self.sim_interactive_rinex_dl_error = None;
-        let (doy, year) = crate::rinex::today_doy_year();
-        std::thread::spawn(move || {
-            tx.send(crate::rinex::blocking_download(doy, year)).ok();
+            tx.send(crate::rinex::blocking_download(doy, year, format))
+                .ok();
         });
     }
 
@@ -152,7 +163,7 @@ impl MyApp {
         self.sim_static_stop_flag.store(false, Ordering::Relaxed);
 
         let rinex_path = self
-            .sim_static_rinex_path
+            .sim_rinex_path
             .clone()
             .expect("start_static_simulation requires sim_static_rinex_path; caller must check");
 
@@ -242,7 +253,7 @@ impl MyApp {
         self.sim_interactive_stop_flag
             .store(false, Ordering::Relaxed);
 
-        let rinex_path = self.sim_interactive_rinex_path.clone().expect(
+        let rinex_path = self.sim_rinex_path.clone().expect(
             "start_interactive_simulation requires sim_interactive_rinex_path; caller must check",
         );
 

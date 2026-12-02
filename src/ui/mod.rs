@@ -57,7 +57,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     if let Some(rx) = &app.sim_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
             if let Some(path) = path {
-                app.sim_rinex_path = Some(path);
+                app.analyze_rinex(path);
             }
             app.sim_rinex_dialog = None;
         }
@@ -94,26 +94,6 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         }
     }
 
-    // Poll static simulator file-dialog result.
-    if let Some(rx) = &app.sim_static_rinex_dialog {
-        if let Ok(path) = rx.try_recv() {
-            if let Some(path) = path {
-                app.sim_static_rinex_path = Some(path);
-            }
-            app.sim_static_rinex_dialog = None;
-        }
-    }
-
-    // Poll interactive simulator file-dialog result.
-    if let Some(rx) = &app.sim_interactive_rinex_dialog {
-        if let Ok(path) = rx.try_recv() {
-            if let Some(path) = path {
-                app.sim_interactive_rinex_path = Some(path);
-            }
-            app.sim_interactive_rinex_dialog = None;
-        }
-    }
-
     // Keep repainting while any file-dialog is open so the result is picked
     // up immediately when the OS dialog closes (egui receives no input events
     // while a native dialog has focus).
@@ -121,8 +101,6 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         || app.sim_motion_dialog.is_some()
         || app.route_geojson_dialog.is_some()
         || app.draw_import_dialog.is_some()
-        || app.sim_static_rinex_dialog.is_some()
-        || app.sim_interactive_rinex_dialog.is_some()
     {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
@@ -132,8 +110,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         if let Ok(result) = rx.try_recv() {
             match result {
                 Ok(path) => {
-                    app.sim_rinex_path = Some(path);
-                    app.sim_rinex_dl_error = None;
+                    app.analyze_rinex(path);
                 }
                 Err(e) => {
                     app.sim_rinex_dl_error = Some(e);
@@ -144,6 +121,26 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
     if app.sim_rinex_download.is_some() {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+
+    if let Some(rx) = &app.sim_rinex_analysis {
+        match rx.try_recv() {
+            Ok(Ok(selection)) => {
+                app.apply_rinex_selection(selection.path, selection.beidou, selection.galileo);
+                app.sim_rinex_analysis = None;
+            }
+            Ok(Err(error)) => {
+                app.sim_rinex_dl_error = Some(error);
+                app.sim_rinex_analysis = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                app.sim_rinex_dl_error = Some("RINEX analysis stopped unexpectedly".to_owned());
+                app.sim_rinex_analysis = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
     }
 
     // Clean up a finished simulation thread.
@@ -167,25 +164,6 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
 
     // ── Static GPS Simulator bookkeeping ─────────────────────────────────────
 
-    // Poll a pending RINEX download for the static simulator.
-    if let Some(rx) = &app.sim_static_rinex_download {
-        if let Ok(result) = rx.try_recv() {
-            match result {
-                Ok(path) => {
-                    app.sim_static_rinex_path = Some(path);
-                    app.sim_static_rinex_dl_error = None;
-                }
-                Err(e) => {
-                    app.sim_static_rinex_dl_error = Some(e);
-                }
-            }
-            app.sim_static_rinex_download = None;
-        }
-    }
-    if app.sim_static_rinex_download.is_some() {
-        ctx.request_repaint_after(std::time::Duration::from_millis(200));
-    }
-
     // Clean up a finished static simulation thread.
     if app
         .sim_static_thread
@@ -204,25 +182,6 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
 
     // ── Interactive GPS Simulator bookkeeping ─────────────────────────────────
-
-    // Poll a pending RINEX download for the interactive simulator.
-    if let Some(rx) = &app.sim_interactive_rinex_download {
-        if let Ok(result) = rx.try_recv() {
-            match result {
-                Ok(path) => {
-                    app.sim_interactive_rinex_path = Some(path);
-                    app.sim_interactive_rinex_dl_error = None;
-                }
-                Err(e) => {
-                    app.sim_interactive_rinex_dl_error = Some(e);
-                }
-            }
-            app.sim_interactive_rinex_download = None;
-        }
-    }
-    if app.sim_interactive_rinex_download.is_some() {
-        ctx.request_repaint_after(std::time::Duration::from_millis(200));
-    }
 
     // Clean up a finished interactive simulation thread.
     if app

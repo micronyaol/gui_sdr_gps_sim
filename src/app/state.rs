@@ -25,7 +25,7 @@ pub enum RouteSource {
 }
 
 /// Selects the active tab on the [`AppPage::SdrGpsSimulator`] page.
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize, Default)]
 pub enum SimTab {
     /// Route-based simulation driven by a user-motion CSV file.
     #[default]

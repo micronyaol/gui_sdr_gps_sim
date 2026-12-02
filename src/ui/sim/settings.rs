@@ -11,11 +11,14 @@ use crate::ui::widgets::section_title;
 )]
 pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     // Settings are locked while either simulator is running.
-    let either_running = app.sim_thread.is_some() || app.sim_static_thread.is_some();
+    let either_running = app.sim_thread.is_some()
+        || app.sim_static_thread.is_some()
+        || app.sim_interactive_thread.is_some()
+        || app.sim_rinex_analysis.is_some();
 
     ui.add_space(4.0);
     ui.label(
-        egui::RichText::new("Shared by Dynamic Mode and Static Mode.")
+        egui::RichText::new("Shared by Dynamic, Static, and Interactive modes.")
             .weak()
             .italics(),
     );
@@ -50,7 +53,6 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                     app.sim_start_time = String::new();
                 }
             });
-
             ui.checkbox(&mut app.sim_time_override, "Overwrite TOC/TOE to start time")
                 .on_hover_text(
                     "Shifts all ephemeris TOC/TOE values to match the scenario \
@@ -160,6 +162,18 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                         "Include Galileo E1-B signals. Requires Galileo ephemeris in the RINEX file.",
                     );
             });
+            if app.sim_use_beidou || app.sim_use_galileo {
+                ui.label(egui::RichText::new(
+                    "BeiDou and Galileo navigation messages are experimental and may not produce a receiver fix.",
+                ).small().color(egui::Color32::YELLOW));
+            }
+            if (app.sim_use_beidou && app.sim_frequency < 20_460_000)
+                || (app.sim_use_galileo && app.sim_frequency < 8_184_000)
+            {
+                ui.label(egui::RichText::new(
+                    "Sample rate is below Nyquist for an enabled constellation; its signal will alias.",
+                ).small().color(egui::Color32::YELLOW));
+            }
 
             ui.horizontal(|ui| {
                 ui.checkbox(&mut app.sim_log_enable, "Position log:")
@@ -324,7 +338,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     if either_running {
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Settings are locked while a simulation is running.")
+            egui::RichText::new("Settings are locked during simulation or RINEX analysis.")
                 .small()
                 .color(egui::Color32::GOLD),
         );

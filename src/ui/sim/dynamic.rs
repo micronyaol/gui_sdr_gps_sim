@@ -102,72 +102,6 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.group(|ui| {
         section_title(ui, "Input Files");
 
-        // RINEX Nav File — browse + download buttons.
-        let downloading = app.sim_rinex_download.is_some();
-        let mut open_browse = false;
-        let mut start_download = false;
-        ui.horizontal(|ui| {
-            ui.label("RINEX Nav File:");
-            let display = app
-                .sim_rinex_path
-                .as_deref()
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "None selected".to_owned());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let browse_label = if app.sim_rinex_dialog.is_some() {
-                    "…"
-                } else {
-                    "Browse…"
-                };
-                if ui
-                    .add_enabled(
-                        app.sim_rinex_dialog.is_none(),
-                        egui::Button::new(browse_label),
-                    )
-                    .on_hover_text(
-                        "Select a RINEX navigation file (.nav / .23n / .24n …) \
-                         containing GPS satellite ephemeris data.",
-                    )
-                    .clicked()
-                {
-                    open_browse = true;
-                }
-                let dl_label = if downloading {
-                    "⏳"
-                } else {
-                    "⬇ Download Latest"
-                };
-                if ui
-                    .add_enabled(!downloading, egui::Button::new(dl_label))
-                    .on_hover_text(crate::rinex::today_rinex_filename())
-                    .clicked()
-                {
-                    start_download = true;
-                }
-                ui.label(egui::RichText::new(display).monospace().weak())
-                    .on_hover_text("Currently selected RINEX navigation file.");
-            });
-        });
-        if open_browse {
-            app.sim_rinex_dialog = Some(crate::simulator::open_file_dialog(
-                "Select RINEX Navigation File",
-                &[(
-                    "RINEX Navigation",
-                    &["nav", "n", "22n", "23n", "24n", "25n", "26n", "27n"],
-                )],
-                crate::rinex::rinex_dir().ok(),
-            ));
-        }
-        if start_download {
-            app.download_rinex();
-        }
-        if let Some(err) = &app.sim_rinex_dl_error.clone() {
-            ui.label(egui::RichText::new(err).color(egui::Color32::RED).small());
-        }
-
-        ui.add_space(2.0);
-
         if sim_file_row(
             ui,
             "Motion CSV (ECEF)",
@@ -262,7 +196,10 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
 
     // ── Control buttons ──────────────────────────────────────────────────────
-    let ready = app.sim_rinex_path.is_some() && app.sim_motion_path.is_some() && !running;
+    let ready = app.sim_rinex_path.is_some()
+        && app.sim_rinex_analysis.is_none()
+        && app.sim_motion_path.is_some()
+        && !running;
 
     ui.horizontal(|ui| {
         ui.add_enabled_ui(ready, |ui| {

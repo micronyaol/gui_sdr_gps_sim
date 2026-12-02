@@ -165,7 +165,7 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 ## Quick start
 
 1. **Launch the app** and navigate to the **GPS Simulator** page using the left sidebar.
-2. **Download a RINEX file** — click *Download Today's RINEX* to fetch the current broadcast ephemeris from NASA. This RINEX 3 file contains satellite orbit data for GPS, BeiDou, and Galileo.
+2. **Select a RINEX file** — use the **RINEX** menu to browse for a navigation file or download today's GPS RINEX 2 or multi-GNSS RINEX 3 file from NASA CDDIS.
 
    Download it *shortly before you transmit*. An ephemeris is only valid for about two hours either side of its reference time — beyond that a strict receiver discards it and will never report a position, however clean the signal looks. The app warns you when the file it loaded is more than two hours stale.
 3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the ORS API, set a speed, and click *Generate User Motion File*.
@@ -176,6 +176,7 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 On map pages, drag the vertical divider to resize the map and controls. The controls scroll independently.
 Use the mouse wheel over a map to zoom, or use its zoom buttons. Selected positions are marked on the map;
 in Interactive mode, an orange marker indicates the last steering click while running.
+The last page, simulator tab, sample rate and scenario start time are remembered between sessions.
 
 ---
 
@@ -189,7 +190,8 @@ Simulates a receiver moving along a pre-recorded UMF motion file.
 
 **Steps:**
 
-1. **RINEX navigation file** — click *Browse* to select a `.nav` / `.rnx` broadcast ephemeris file, or click *Download Today's RINEX* to fetch it automatically from [NASA CDDIS](https://cddis.nasa.gov/). Files are saved to the `Rinex_files/` folder of the [data directory](#where-files-are-stored).
+1. **RINEX navigation file** — use the global **RINEX** menu to select a `.nav` / `.rnx` file or download a broadcast ephemeris from [NASA CDDIS](https://cddis.nasa.gov/). The selected file applies to all simulator modes. Downloads are saved to `Rinex_files/` in the [data directory](#where-files-are-stored).
+   The format choice controls downloads only; it does not change the selected file. If today's multi-GNSS file is not yet available, the download tries yesterday's file.
 
 2. **Select a route** — either:
    - Click a row in the **Route Library** table to auto-fill the path and preview the route on the map, or
@@ -235,7 +237,7 @@ Move the simulated receiver position in real time while the simulation is runnin
 
 ### Simulator settings
 
-The **Settings** tab applies to all three modes. Changes take effect the next time a simulation is started.
+The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started, including the output sink, gain and RF amplifier.
 
 #### SDR output
 
@@ -268,9 +270,11 @@ The **Settings** tab applies to all three modes. Changes take effect the next ti
 | **BeiDou B1C** | Optional. 10 230-chip Weil code at 10.23 Mcps, up to 63 satellites. Requires a RINEX 3 nav file with BeiDou (`C`) records. |
 | **Galileo E1-B** | Optional. 4092-chip LFSR code at 4.092 Mcps, up to 36 satellites. Requires a RINEX 3 nav file with Galileo (`E`) records. |
 
-All three signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. No changes to GNU Radio flow graphs or HackRF settings are required when enabling additional constellations.
+Selecting or downloading a RINEX file automatically enables the optional constellations with ephemeris data in that file. You can change those selections afterwards; they are remembered until another file is selected.
 
-> **Note:** BeiDou and Galileo use a GPS LNAV-style navigation message as a simulation approximation. Navigation data accuracy is sufficient for most receiver spoofing and test scenarios, but not for precision navigation research.
+All three signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. The sample rate must exceed 8.184 MSPS for Galileo and 20.46 MSPS for BeiDou to avoid aliasing; the HackRF limit is 20 MSPS.
+
+> **Note:** BeiDou and Galileo use GPS LNAV-style placeholder messages, not their native navigation formats. Compatible receiver acquisition or a position fix is not guaranteed.
 
 #### Signal modelling
 
@@ -616,8 +620,8 @@ On Windows, run `.\build.ps1` or use the default VS Code build task to build
 `target\release\gui_sdr_gps_sim.exe`. Rust and the MSVC C++ build tools are required.
 
 Maps use OpenStreetMap tiles in light mode and keyless OpenFreeMap tiles based on
-OpenStreetMap data in dark mode. The last coordinates and RINEX selection for each
-simulation mode, as well as static and interactive map views, are restored when
+OpenStreetMap data in dark mode. The last coordinates and global RINEX selection,
+as well as static and interactive map views, are restored when
 the application restarts.
 
 ---

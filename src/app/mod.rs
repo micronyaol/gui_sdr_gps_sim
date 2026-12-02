@@ -20,6 +20,13 @@ use crate::{
 
 pub use state::{AppPage, AppStatus, RouteSource, SimTab};
 
+/// Constellations detected in a selected navigation file.
+pub struct RinexSelection {
+    pub(crate) path: PathBuf,
+    pub(crate) beidou: bool,
+    pub(crate) galileo: bool,
+}
+
 fn serialize_map_memory<S>(memory: &walkers::MapMemory, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
@@ -36,7 +43,6 @@ where
 #[serde(default)]
 pub struct MyApp {
     /// Currently visible page.
-    #[serde(skip)]
     pub current_mode: AppPage,
 
     /// Waypoints loaded from / saved to `waypoint.json`.
@@ -135,12 +141,21 @@ pub struct MyApp {
     pub result_tx: mpsc::Sender<Result<usize, String>>,
 
     // ── GPS Simulator ─────────────────────────────────────────────────────────
-    /// Active tab on the GPS Simulator page (not persisted).
-    #[serde(skip)]
+    /// Active tab on the GPS Simulator page.
     pub sim_tab: SimTab,
 
     /// Path to the RINEX navigation file.
     pub sim_rinex_path: Option<PathBuf>,
+
+    /// Format selected for the next global RINEX download.
+    pub sim_rinex_format: crate::rinex::RinexFormat,
+
+    /// Whether constellation selection has been initialized for the saved file.
+    pub sim_rinex_constellations_initialized: bool,
+
+    /// Receives the result of background RINEX analysis.
+    #[serde(skip)]
+    pub sim_rinex_analysis: Option<mpsc::Receiver<Result<RinexSelection, String>>>,
 
     /// Path to the user-motion CSV file (not persisted).
     #[serde(skip)]
@@ -154,66 +169,51 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_motion_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
 
-    /// `HackRF` TX VGA gain in dB (0–47, not persisted).
-    #[serde(skip)]
+    /// `HackRF` TX VGA gain in dB (0–47).
     pub sim_txvga_gain: u16,
 
-    /// Whether to enable the `HackRF` RF amplifier (not persisted).
-    #[serde(skip)]
+    /// Whether to enable the `HackRF` RF amplifier.
     pub sim_amp_enable: bool,
 
-    /// Baseband sample rate in Hz (not persisted).
-    #[serde(skip)]
+    /// Baseband sample rate in Hz.
     pub sim_frequency: usize,
 
-    /// Scenario start time entered by the user (not persisted).
+    /// Scenario start time entered by the user.
     /// Empty string means "use ephemeris start"; "now" means current UTC time.
-    #[serde(skip)]
     pub sim_start_time: String,
 
-    /// Whether to overwrite TOC/TOE in the ephemeris to the scenario start time (not persisted).
-    #[serde(skip)]
+    /// Whether to overwrite TOC/TOE in the ephemeris to the scenario start time.
     pub sim_time_override: bool,
 
-    /// Whether to disable ionospheric delay correction (not persisted).
-    #[serde(skip)]
+    /// Whether to disable ionospheric delay correction.
     pub sim_ionospheric_disable: bool,
 
-    /// Whether to use a fixed gain instead of distance-based path loss (not persisted).
-    #[serde(skip)]
+    /// Whether to use a fixed gain instead of distance-based path loss.
     pub sim_fixed_gain_enable: bool,
 
-    /// Fixed gain value used when `sim_fixed_gain_enable` is true (not persisted).
+    /// Fixed gain value used when `sim_fixed_gain_enable` is true.
     /// `1.0` matches the C reference signal level; higher values overdrive the DAC.
-    #[serde(skip)]
     pub sim_fixed_gain: f64,
 
-    /// RF centre frequency in Hz (not persisted).
-    #[serde(skip)]
+    /// RF centre frequency in Hz.
     pub sim_center_freq: u64,
 
-    /// Whether to override the baseband filter bandwidth instead of using auto (not persisted).
-    #[serde(skip)]
+    /// Whether to override the baseband filter bandwidth instead of using auto.
     pub sim_baseband_filter_enable: bool,
 
-    /// Manual baseband filter bandwidth in Hz (not persisted).
-    #[serde(skip)]
+    /// Manual baseband filter bandwidth in Hz.
     pub sim_baseband_filter: u32,
 
-    /// Whether to override leap second parameters (not persisted).
-    #[serde(skip)]
+    /// Whether to override leap second parameters.
     pub sim_leap_enable: bool,
 
-    /// Leap second GPS week number (not persisted).
-    #[serde(skip)]
+    /// Leap second GPS week number.
     pub sim_leap_week: i32,
 
-    /// Leap second day of week, 1–7 (not persisted).
-    #[serde(skip)]
+    /// Leap second day of week, 1–7.
     pub sim_leap_day: i32,
 
-    /// Delta leap seconds, ±128 (not persisted).
-    #[serde(skip)]
+    /// Delta leap seconds, ±128.
     pub sim_leap_delta: i32,
 
     /// Shared simulation state polled by the UI (not persisted).
@@ -241,12 +241,9 @@ pub struct MyApp {
     pub sim_rinex_dl_error: Option<String>,
 
     // ── Static GPS Simulator ───────────────────────────────────────────────────
-    /// Path to the RINEX navigation file for the static looping simulator.
+    /// Legacy saved selection, used only when migrating old settings.
+    #[serde(skip_serializing)]
     pub sim_static_rinex_path: Option<PathBuf>,
-
-    /// Pending RINEX file-dialog receiver for the static simulator (not persisted).
-    #[serde(skip)]
-    pub sim_static_rinex_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
 
     /// WGS-84 latitude in decimal degrees.
     pub sim_static_lat: String,
@@ -273,30 +270,10 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_static_thread: Option<std::thread::JoinHandle<()>>,
 
-    /// Receives the result of a RINEX download for the static simulator (not persisted).
-    #[serde(skip)]
-    pub sim_static_rinex_download: Option<mpsc::Receiver<Result<PathBuf, String>>>,
-
-    /// Human-readable error from the last failed RINEX download for the static simulator (not persisted).
-    #[serde(skip)]
-    pub sim_static_rinex_dl_error: Option<String>,
-
     // ── Interactive GPS Simulator ──────────────────────────────────────────────
-    /// Path to the RINEX navigation file for the interactive simulator.
+    /// Legacy saved selection, used only when migrating old settings.
+    #[serde(skip_serializing)]
     pub sim_interactive_rinex_path: Option<std::path::PathBuf>,
-
-    /// Pending RINEX file-dialog receiver for the interactive simulator (not persisted).
-    #[serde(skip)]
-    pub sim_interactive_rinex_dialog: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
-
-    /// Receives the result of a RINEX download for the interactive simulator (not persisted).
-    #[serde(skip)]
-    pub sim_interactive_rinex_download:
-        Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
-
-    /// Human-readable error from the last failed RINEX download for the interactive simulator (not persisted).
-    #[serde(skip)]
-    pub sim_interactive_rinex_dl_error: Option<String>,
 
     /// WGS-84 starting latitude in decimal degrees.
     pub sim_interactive_lat: String,
@@ -339,50 +316,39 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_interactive_map_target: Option<walkers::Position>,
 
-    /// Oscillator PPB offset (not persisted).
-    #[serde(skip)]
+    /// Oscillator PPB offset.
     pub sim_ppb: i32,
 
-    /// Minimum elevation mask angle in degrees (not persisted).
-    #[serde(skip)]
+    /// Minimum elevation mask angle in degrees.
     pub sim_elevation_mask: f64,
 
-    /// Space-separated or comma-separated PRNs to block, e.g. "5,12,23" (not persisted).
-    #[serde(skip)]
+    /// Space-separated or comma-separated PRNs to block, e.g. "5,12,23".
     pub sim_blocked_prns: String,
 
-    /// Whether to write a position log file (not persisted).
-    #[serde(skip)]
+    /// Whether to write a position log file.
     pub sim_log_enable: bool,
 
-    /// Path for the position log CSV file (not persisted).
-    #[serde(skip)]
+    /// Path for the position log CSV file.
     pub sim_log_path: String,
 
-    /// Output sink type (not persisted).
-    #[serde(skip)]
+    /// Output sink type.
     pub sim_output_type: crate::simulator::SimOutputType,
 
-    /// Path for IQ file output (not persisted).
-    #[serde(skip)]
+    /// Path for IQ file output.
     pub sim_iq_file_path: String,
 
-    /// UDP destination address for UDP output (not persisted).
-    #[serde(skip)]
+    /// UDP destination address for UDP output.
     pub sim_udp_addr: String,
 
-    /// TCP server port for TCP output (not persisted).
-    #[serde(skip)]
+    /// TCP server port for TCP output.
     pub sim_tcp_port: u16,
 
-    /// Whether to include `BeiDou` B1C signals in the simulation (not persisted).
+    /// Whether to include `BeiDou` B1C signals in the simulation.
     /// GPS L1 C/A is always included.
-    #[serde(skip)]
     pub sim_use_beidou: bool,
 
-    /// Whether to include Galileo E1-B signals in the simulation (not persisted).
+    /// Whether to include Galileo E1-B signals in the simulation.
     /// GPS L1 C/A is always included.
-    #[serde(skip)]
     pub sim_use_galileo: bool,
 
     // ── Static tab waypoint picker ─────────────────────────────────────────────
@@ -528,6 +494,9 @@ impl Default for MyApp {
             result_tx,
             sim_tab: SimTab::Dynamic,
             sim_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
+            sim_rinex_format: crate::rinex::RinexFormat::default(),
+            sim_rinex_constellations_initialized: false,
+            sim_rinex_analysis: None,
             sim_motion_path: None,
             sim_rinex_dialog: None,
             sim_motion_dialog: None,
@@ -554,8 +523,7 @@ impl Default for MyApp {
             sim_thread: None,
             sim_rinex_download: None,
             sim_rinex_dl_error: None,
-            sim_static_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
-            sim_static_rinex_dialog: None,
+            sim_static_rinex_path: None,
             sim_static_lat: String::new(),
             sim_static_lon: String::new(),
             sim_static_alt: "10.0".to_owned(),
@@ -565,12 +533,7 @@ impl Default for MyApp {
             )),
             sim_static_stop_flag: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             sim_static_thread: None,
-            sim_static_rinex_download: None,
-            sim_static_rinex_dl_error: None,
-            sim_interactive_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
-            sim_interactive_rinex_dialog: None,
-            sim_interactive_rinex_download: None,
-            sim_interactive_rinex_dl_error: None,
+            sim_interactive_rinex_path: None,
             sim_interactive_lat: String::new(),
             sim_interactive_lon: String::new(),
             sim_interactive_alt: "10.0".to_owned(),
@@ -636,11 +599,34 @@ impl MyApp {
     /// Called once by eframe before the first frame.
     /// Restores persisted state when available.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        if let Some(storage) = cc.storage {
+        let mut app: Self = if let Some(storage) = cc.storage {
             eframe::get_value(storage, eframe::APP_KEY).unwrap_or_default()
         } else {
             Self::default()
+        };
+        app.migrate_rinex_selection();
+        if !app.sim_rinex_constellations_initialized {
+            if let Some(path) = app.sim_rinex_path.clone() {
+                app.analyze_rinex(path);
+            }
         }
+        let current_mode = app.current_mode;
+        crate::ui::chrome::navigate(&mut app, current_mode);
+        app
+    }
+
+    fn migrate_rinex_selection(&mut self) {
+        let legacy = match self.sim_tab {
+            SimTab::Static => self.sim_static_rinex_path.take(),
+            SimTab::Interactive => self.sim_interactive_rinex_path.take(),
+            SimTab::Dynamic | SimTab::Settings => None,
+        };
+        if let Some(path) = legacy {
+            self.sim_rinex_path = Some(path);
+            self.sim_rinex_constellations_initialized = false;
+        }
+        self.sim_static_rinex_path = None;
+        self.sim_interactive_rinex_path = None;
     }
 }
 
@@ -666,30 +652,33 @@ impl eframe::App for MyApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPage, MyApp};
+    use super::{AppPage, MyApp, SimTab};
     use std::path::PathBuf;
 
     #[test]
     fn simulation_selections_survive_restart() -> Result<(), Box<dyn std::error::Error>> {
         let app = MyApp {
+            current_mode: AppPage::ManageWaypoints,
+            sim_tab: SimTab::Interactive,
             sim_rinex_path: Some(PathBuf::from("dynamic.nav")),
-            sim_static_rinex_path: Some(PathBuf::from("static.nav")),
-            sim_interactive_rinex_path: Some(PathBuf::from("interactive.nav")),
+            sim_rinex_format: crate::rinex::RinexFormat::MultiGnss,
             sim_static_lat: "13.72".to_owned(),
             sim_static_lon: "100.55".to_owned(),
             sim_static_alt: "2".to_owned(),
             sim_interactive_lat: "52.37".to_owned(),
             sim_interactive_lon: "4.89".to_owned(),
             sim_interactive_alt: "5".to_owned(),
+            sim_frequency: 1_250_000,
+            sim_start_time: "2026/12/03,12:34:56".to_owned(),
             ..MyApp::default()
         };
         let restored: MyApp = serde_json::from_str(&serde_json::to_string(&app)?)?;
-        assert_eq!(restored.current_mode, AppPage::SdrGpsSimulator);
+        assert_eq!(restored.current_mode, AppPage::ManageWaypoints);
+        assert_eq!(restored.sim_tab, SimTab::Interactive);
         assert_eq!(restored.sim_rinex_path, app.sim_rinex_path);
-        assert_eq!(restored.sim_static_rinex_path, app.sim_static_rinex_path);
         assert_eq!(
-            restored.sim_interactive_rinex_path,
-            app.sim_interactive_rinex_path
+            restored.sim_rinex_format,
+            crate::rinex::RinexFormat::MultiGnss
         );
         assert_eq!(restored.sim_static_lat, app.sim_static_lat);
         assert_eq!(restored.sim_static_lon, app.sim_static_lon);
@@ -697,6 +686,139 @@ mod tests {
         assert_eq!(restored.sim_interactive_lat, app.sim_interactive_lat);
         assert_eq!(restored.sim_interactive_lon, app.sim_interactive_lon);
         assert_eq!(restored.sim_interactive_alt, app.sim_interactive_alt);
+        assert_eq!(restored.sim_frequency, 1_250_000);
+        assert_eq!(restored.sim_start_time, "2026/12/03,12:34:56");
+        Ok(())
+    }
+
+    #[test]
+    fn settings_survive_restart() -> Result<(), Box<dyn std::error::Error>> {
+        let app = MyApp {
+            sim_txvga_gain: 12,
+            sim_amp_enable: true,
+            sim_frequency: 4_000_000,
+            sim_start_time: "now".into(),
+            sim_time_override: true,
+            sim_ionospheric_disable: true,
+            sim_fixed_gain_enable: true,
+            sim_fixed_gain: 2.0,
+            sim_center_freq: 1_500_000_000,
+            sim_baseband_filter_enable: true,
+            sim_baseband_filter: 2_500_000,
+            sim_leap_enable: true,
+            sim_leap_week: 2300,
+            sim_leap_day: 4,
+            sim_leap_delta: 19,
+            sim_ppb: 10,
+            sim_elevation_mask: 15.0,
+            sim_blocked_prns: "5,12".into(),
+            sim_log_enable: true,
+            sim_log_path: "position.csv".into(),
+            sim_output_type: crate::simulator::SimOutputType::IqFile,
+            sim_iq_file_path: "capture.iq".into(),
+            sim_udp_addr: "127.0.0.1:1234".into(),
+            sim_tcp_port: 4321,
+            sim_use_beidou: true,
+            sim_use_galileo: true,
+            sim_rinex_constellations_initialized: true,
+            ..MyApp::default()
+        };
+        let expected = serde_json::to_value(&app)?;
+        let restored: MyApp = serde_json::from_value(expected.clone())?;
+        let actual = serde_json::to_value(&restored)?;
+        for field in [
+            "sim_txvga_gain",
+            "sim_amp_enable",
+            "sim_frequency",
+            "sim_start_time",
+            "sim_time_override",
+            "sim_ionospheric_disable",
+            "sim_fixed_gain_enable",
+            "sim_fixed_gain",
+            "sim_center_freq",
+            "sim_baseband_filter_enable",
+            "sim_baseband_filter",
+            "sim_leap_enable",
+            "sim_leap_week",
+            "sim_leap_day",
+            "sim_leap_delta",
+            "sim_ppb",
+            "sim_elevation_mask",
+            "sim_blocked_prns",
+            "sim_log_enable",
+            "sim_log_path",
+            "sim_output_type",
+            "sim_iq_file_path",
+            "sim_udp_addr",
+            "sim_tcp_port",
+            "sim_use_beidou",
+            "sim_use_galileo",
+            "sim_rinex_constellations_initialized",
+        ] {
+            assert!(expected.get(field).is_some(), "{field} not serialized");
+            assert_eq!(expected.get(field), actual.get(field), "{field}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn selecting_rinex_detects_constellations_and_preserves_manual_choices_on_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let mut app = MyApp::default();
+        for (systems, expected) in [
+            (&["G01", "C01", "E01"][..], (true, true)),
+            (&["G01", "E01"][..], (false, true)),
+            (&["G01"][..], (false, false)),
+        ] {
+            let mut data = format!(
+                "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\n",
+                "     3.04           N: GNSS NAV DATA    M", ""
+            );
+            for satellite in systems {
+                data.push_str(&format!("{satellite} 2026 01 01 00 00 00\n"));
+                for _ in 0..7 {
+                    data.push_str("    0\n");
+                }
+            }
+            let path = dir.path().join("navigation.rnx");
+            std::fs::write(&path, data)?;
+            app.analyze_rinex(path.clone());
+            let result = app
+                .sim_rinex_analysis
+                .take()
+                .ok_or("missing receiver")?
+                .recv_timeout(std::time::Duration::from_secs(10))?
+                .map_err(std::io::Error::other)?;
+            assert_eq!((result.beidou, result.galileo), expected);
+            app.apply_rinex_selection(result.path, result.beidou, result.galileo);
+            assert_eq!(app.sim_rinex_path.as_ref(), Some(&path));
+        }
+        app.sim_use_beidou = true;
+        let restored: MyApp = serde_json::from_str(&serde_json::to_string(&app)?)?;
+        assert!(restored.sim_rinex_constellations_initialized);
+        assert!(restored.sim_use_beidou);
+        assert!(!restored.sim_use_galileo);
+
+        app.analyze_rinex(dir.path().join("missing.rnx"));
+        let error = app
+            .sim_rinex_analysis
+            .take()
+            .ok_or("missing receiver")?
+            .recv_timeout(std::time::Duration::from_secs(10))?;
+        assert!(error.is_err());
+        assert_eq!(app.sim_rinex_path, restored.sim_rinex_path);
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_rinex_selection_follows_simulator_tab() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app: MyApp = serde_json::from_str(
+            r#"{"sim_tab":"Static","sim_rinex_path":"dynamic.nav","sim_static_rinex_path":"static.nav"}"#,
+        )?;
+        app.migrate_rinex_selection();
+        assert_eq!(app.sim_rinex_path, Some(PathBuf::from("static.nav")));
+        assert!(!serde_json::to_string(&app)?.contains("sim_static_rinex_path"));
         Ok(())
     }
 
@@ -704,8 +826,11 @@ mod tests {
     fn old_saved_state_remains_compatible() -> Result<(), Box<dyn std::error::Error>> {
         let restored: MyApp = serde_json::from_str("{}")?;
         assert_eq!(restored.current_mode, AppPage::SdrGpsSimulator);
+        assert_eq!(restored.sim_tab, SimTab::Dynamic);
         assert_eq!(restored.sim_static_alt, "10.0");
         assert_eq!(restored.sim_interactive_alt, "10.0");
+        assert_eq!(restored.sim_frequency, crate::simulator::GPS_SAMPLE_RATE_HZ);
+        assert!(restored.sim_start_time.is_empty());
         Ok(())
     }
 

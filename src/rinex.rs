@@ -10,6 +10,21 @@ use std::path::PathBuf;
 
 const CDDIS_HOST: &str = "gdc.cddis.eosdis.nasa.gov";
 
+/// Format used when downloading a broadcast navigation file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RinexFormat {
+    #[default]
+    Gps,
+    MultiGnss,
+}
+
+fn filename(doy: u32, year: u32, format: RinexFormat) -> String {
+    match format {
+        RinexFormat::Gps => format!("brdc{doy:03}0.{:02}n", year % 100),
+        RinexFormat::MultiGnss => format!("BRDC00IGS_R_{year}{doy:03}0000_01D_MN.rnx"),
+    }
+}
+
 /// Re-exported so `crate::rinex::rinex_dir()` keeps naming the RINEX store; the
 /// directory itself hangs off the shared data root in [`crate::paths`].
 pub use crate::paths::rinex_dir;
@@ -35,8 +50,7 @@ pub(crate) fn today_doy_year() -> (u32, u32) {
 /// Format: `brdc{doy:03}0.{yr:02}n`  e.g. `brdc0670.25n`
 pub fn today_rinex_filename() -> String {
     let (doy, year) = today_doy_year();
-    let yr = year % 100;
-    format!("brdc{doy:03}0.{yr:02}n")
+    filename(doy, year, RinexFormat::Gps)
 }
 
 /// Returns the full path to today's RINEX file inside [`rinex_dir`], or `None`
@@ -52,21 +66,24 @@ pub fn today_rinex_path() -> Option<PathBuf> {
 ///
 /// A 15-second TCP connect timeout and 30-second socket read/write timeouts
 /// are set so every network operation fails cleanly instead of hanging.
-pub(crate) fn blocking_download(doy: u32, year: u32) -> Result<PathBuf, String> {
+pub(crate) fn blocking_download(
+    doy: u32,
+    year: u32,
+    format: RinexFormat,
+) -> Result<PathBuf, String> {
     use std::{io::Read as _, net::ToSocketAddrs as _, time::Duration};
 
     use flate2::read::GzDecoder;
     use suppaftp::{NativeTlsConnector, NativeTlsFtpStream};
 
-    let yr = year % 100;
-    let filename = format!("brdc{doy:03}0.{yr:02}n");
-    let gz_name = format!("{filename}.gz");
-    let remote = format!("/pub/gps/data/daily/{year}/brdc/{gz_name}");
+    use chrono::Datelike as _;
+    let date = chrono::NaiveDate::from_yo_opt(
+        i32::try_from(year).map_err(|e| format!("Invalid year: {e}"))?,
+        doy,
+    )
+    .ok_or_else(|| format!("Invalid date: year {year}, day {doy}"))?;
 
-    let out_dir = rinex_dir()?;
-    let out_path = out_dir.join(&filename);
-
-    log::info!("Connecting to CDDIS FTPS for {gz_name}");
+    log::info!("Connecting to CDDIS FTPS for {format:?} broadcast data");
 
     // Build the TLS connector — `native_tls` is re-exported by `suppaftp`.
     let native = suppaftp::native_tls::TlsConnector::new().map_err(|e| format!("TLS init: {e}"))?;
@@ -83,7 +100,18 @@ pub(crate) fn blocking_download(doy: u32, year: u32) -> Result<PathBuf, String> 
     // Using connect_timeout (not connect) prevents indefinite hangs when the
     // server drops SYN packets.
     let plain = NativeTlsFtpStream::connect_timeout(addr, Duration::from_secs(15))
-        .map_err(|e| format!("FTP connect: {e}"))?;
+        .map_err(|e| format!("FTP connect: {e}"))?
+        .passive_stream_builder(|addr| {
+            let stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(15))
+                .map_err(suppaftp::FtpError::ConnectionError)?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(30)))
+                .map_err(suppaftp::FtpError::ConnectionError)?;
+            stream
+                .set_write_timeout(Some(Duration::from_secs(30)))
+                .map_err(suppaftp::FtpError::ConnectionError)?;
+            Ok(stream)
+        });
 
     // Set 30-second read/write timeouts at the OS socket level.  These apply
     // to both the TLS handshake and all subsequent FTP transfers.  Without
@@ -105,10 +133,35 @@ pub(crate) fn blocking_download(doy: u32, year: u32) -> Result<PathBuf, String> 
     // CDDIS accepts anonymous FTPS; password must be a valid-looking e-mail.
     ftp.login("anonymous", "anonymous@example.com")
         .map_err(|e| format!("FTP login: {e}"))?;
+    ftp.transfer_type(suppaftp::types::FileType::Binary)
+        .map_err(|e| format!("FTP binary mode: {e}"))?;
 
+    let mut download_date = date;
+    let (remote, filename) = loop {
+        let download_year =
+            u32::try_from(download_date.year()).map_err(|e| format!("Invalid year: {e}"))?;
+        let filename = filename(download_date.ordinal(), download_year, format);
+        let remote = format!(
+            "/pub/gps/data/daily/{}/brdc/{filename}.gz",
+            download_date.year()
+        );
+        match ftp.size(&remote) {
+            Ok(_) => break (remote, filename),
+            Err(suppaftp::FtpError::UnexpectedResponse(response))
+                if format == RinexFormat::MultiGnss
+                    && download_date == date
+                    && response.status.code() == 550 =>
+            {
+                download_date = date.pred_opt().ok_or("Cannot determine previous date")?;
+                log::info!("Today's multi-GNSS file is unavailable; trying {download_date}");
+            }
+            Err(e) => return Err(format!("FTP check '{remote}': {e}")),
+        }
+    };
     let cursor = ftp
         .retr_as_buffer(&remote)
         .map_err(|e| format!("FTP download '{remote}': {e}"))?;
+    let out_path = rinex_dir()?.join(filename);
 
     ftp.quit().ok();
 
@@ -124,4 +177,18 @@ pub(crate) fn blocking_download(doy: u32, year: u32) -> Result<PathBuf, String> 
 
     log::info!("RINEX written to {}", out_path.display());
     Ok(out_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RinexFormat, filename};
+
+    #[test]
+    fn download_names_match_format() {
+        assert_eq!(filename(15, 2026, RinexFormat::Gps), "brdc0150.26n");
+        assert_eq!(
+            filename(15, 2026, RinexFormat::MultiGnss),
+            "BRDC00IGS_R_20260150000_01D_MN.rnx"
+        );
+    }
 }

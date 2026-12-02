@@ -32,6 +32,49 @@ pub(crate) fn show_menu_bar(app: &mut MyApp, ctx: &egui::Context) {
                 }
             });
 
+            ui.menu_button("RINEX", |ui| {
+                let display = app.sim_rinex_path.as_deref()
+                    .map_or_else(|| "None selected".to_owned(), |path| path.display().to_string());
+                ui.label("Selected:");
+                ui.label(display);
+                ui.separator();
+                ui.label("Download format:");
+                let busy = app.sim_rinex_dialog.is_some() || app.sim_rinex_download.is_some() || app.sim_rinex_analysis.is_some();
+                ui.add_enabled_ui(!busy, |ui| {
+                    ui.selectable_value(&mut app.sim_rinex_format, crate::rinex::RinexFormat::Gps, "RINEX 2 GPS");
+                    ui.selectable_value(&mut app.sim_rinex_format, crate::rinex::RinexFormat::MultiGnss, "RINEX 3 multi-GNSS");
+                    ui.separator();
+                    if ui.button("Select file…").clicked() {
+                        app.sim_rinex_dialog = Some(crate::simulator::open_file_dialog(
+                            "Select RINEX Navigation File",
+                            &[("RINEX Navigation", &["nav", "n", "rnx", "gz", "22n", "23n", "24n", "25n", "26n", "27n"])],
+                            crate::rinex::rinex_dir().ok(),
+                        ));
+                        ui.close();
+                    }
+                    if ui.button("Download today's file").clicked() {
+                        app.download_rinex();
+                        ui.close();
+                    }
+                });
+                if app.sim_rinex_download.is_some() {
+                    ui.label("Downloading…");
+                }
+                if app.sim_rinex_analysis.is_some() {
+                    ui.label("Analyzing…");
+                }
+                if let Some(error) = &app.sim_rinex_dl_error {
+                    ui.colored_label(egui::Color32::RED, error);
+                }
+            });
+            if let Some(error) = &app.sim_rinex_dl_error {
+                ui.colored_label(egui::Color32::RED, "RINEX error")
+                    .on_hover_text(error);
+            }
+            if app.sim_rinex_analysis.is_some() {
+                ui.label("Analyzing RINEX…");
+            }
+
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::widgets::global_theme_preference_buttons(ui);
             });
