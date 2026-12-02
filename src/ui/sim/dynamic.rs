@@ -231,6 +231,8 @@ pub(crate) fn show_sim_dynamic_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                 .copied()
                 .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817)),
         )
+        .zoom_gesture(false)
+        .panning(false)
         .with_plugin(RouteLinePlugin { points: &route_pts })
         .with_plugin(WaypointMarkerPlugin {
             markers: &marker_pts,

@@ -191,6 +191,8 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     let map_resp = ui.add_sized([available_width, 250.0], sim_static_map);
     add_map_zoom_controls(
         ui.ctx(),
+    .zoom_gesture(false)
+    .panning(false)
         map_resp.rect,
         "sim_static_map_zoom",
         &mut app.sim_static_map_memory,

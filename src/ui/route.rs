@@ -70,6 +70,8 @@ pub(crate) fn show_map_widget(
         map_memory,
         center,
     )
+    .zoom_gesture(false)
+    .panning(false)
     .with_plugin(WaypointMarkerPlugin { markers })
     .with_plugin(ClickCapturePlugin { out: map_clicked });
 
@@ -157,6 +159,8 @@ pub(crate) fn show_draw_map_widget(
         map_memory,
         center,
     )
+    .zoom_gesture(false)
+    .panning(false)
     .with_plugin(ClickCapturePlugin { out: map_clicked })
     .with_plugin(PolylinePlugin { points });
 

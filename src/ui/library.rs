@@ -87,6 +87,8 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
             &mut app.lib_edit_map_memory,
             center,
         )
+        .zoom_gesture(false)
+        .panning(false)
         .with_plugin(EditableRoutePlugin {
             points: &mut app.lib_edit_points,
         });
@@ -125,6 +127,8 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
         app.lib_map_tiles
             .as_mut()
             .map(|t| t as &mut dyn walkers::Tiles),
+    .zoom_gesture(false)
+    .panning(false)
         &mut app.lib_map_memory,
         lat_lon(52.37308687621991, 4.893432625781817),
     )

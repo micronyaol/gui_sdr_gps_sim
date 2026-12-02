@@ -455,6 +455,8 @@ pub(crate) fn show_sim_interactive_tab(app: &mut MyApp, ui: &mut egui::Ui, ctx: 
             &mut app.sim_interactive_map_memory,
             center_pos,
         )
+        .zoom_gesture(false)
+        .panning(false)
         .with_plugin(ClickCapturePlugin {
             out: &mut app.sim_interactive_map_clicked,
         })
