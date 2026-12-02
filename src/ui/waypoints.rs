@@ -130,7 +130,8 @@ pub(crate) fn show_wp_map_widget(
         map_memory,
         my_position,
     )
-    .zoom_gesture(false)
+    .zoom_gesture(true)
+    .zoom_with_ctrl(false)
     .panning(false)
     .with_plugin(ClickCapturePlugin { out: map_clicked })
     .with_plugin(WaypointMarkerPlugin { markers });

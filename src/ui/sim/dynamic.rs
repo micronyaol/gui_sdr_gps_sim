@@ -68,7 +68,8 @@ fn show_dynamic_map(app: &mut MyApp, ui: &mut egui::Ui) {
                 .copied()
                 .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817)),
         )
-        .zoom_gesture(false)
+        .zoom_gesture(true)
+        .zoom_with_ctrl(false)
         .panning(false)
         .with_plugin(RouteLinePlugin { points: &route_pts })
         .with_plugin(WaypointMarkerPlugin {

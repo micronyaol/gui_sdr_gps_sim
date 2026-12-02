@@ -52,7 +52,8 @@ fn show_static_map(app: &mut MyApp, ui: &mut egui::Ui) {
         &mut app.sim_static_map_memory,
         pos,
     )
-    .zoom_gesture(false)
+    .zoom_gesture(true)
+    .zoom_with_ctrl(false)
     .panning(false)
     .with_plugin(ClickCapturePlugin {
         out: &mut app.sim_static_map_clicked,
