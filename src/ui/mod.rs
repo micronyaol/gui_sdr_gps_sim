@@ -56,7 +56,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     // Poll pending file-dialog results.
     if let Some(rx) = &app.sim_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
-            app.sim_rinex_path = path;
+            if let Some(path) = path {
+                app.sim_rinex_path = Some(path);
+            }
             app.sim_rinex_dialog = None;
         }
     }
@@ -95,7 +97,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     // Poll static simulator file-dialog result.
     if let Some(rx) = &app.sim_static_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
-            app.sim_static_rinex_path = path;
+            if let Some(path) = path {
+                app.sim_static_rinex_path = Some(path);
+            }
             app.sim_static_rinex_dialog = None;
         }
     }
@@ -103,7 +107,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     // Poll interactive simulator file-dialog result.
     if let Some(rx) = &app.sim_interactive_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
-            app.sim_interactive_rinex_path = path;
+            if let Some(path) = path {
+                app.sim_interactive_rinex_path = Some(path);
+            }
             app.sim_interactive_rinex_dialog = None;
         }
     }
@@ -238,11 +244,11 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
 
     show_menu_bar(app, ctx);
+    update_map_theme(app, ctx);
     show_nav_panel(app, ctx);
     show_central_panel(app, ctx);
     show_api_key_dialog(app, ctx);
 }
-    update_map_theme(app, ctx);
 
 fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
     let dark = ctx.style().visuals.dark_mode;

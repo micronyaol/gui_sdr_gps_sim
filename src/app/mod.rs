@@ -20,6 +20,17 @@ use crate::{
 
 pub use state::{AppPage, AppStatus, RouteSource, SimTab};
 
+fn serialize_map_memory<S>(memory: &walkers::MapMemory, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    let mut snapshot = memory.clone();
+    if let Some(position) = snapshot.detached() {
+        snapshot.center_at(position);
+    }
+    serde::Serialize::serialize(&snapshot, serializer)
+}
+
 /// Top-level application state, persisted across sessions via eframe storage.
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
@@ -128,8 +139,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_tab: SimTab,
 
-    /// Path to the RINEX navigation file (not persisted).
-    #[serde(skip)]
+    /// Path to the RINEX navigation file.
     pub sim_rinex_path: Option<PathBuf>,
 
     /// Path to the user-motion CSV file (not persisted).
@@ -231,24 +241,20 @@ pub struct MyApp {
     pub sim_rinex_dl_error: Option<String>,
 
     // ── Static GPS Simulator ───────────────────────────────────────────────────
-    /// Path to the RINEX navigation file for the static looping simulator (not persisted).
-    #[serde(skip)]
+    /// Path to the RINEX navigation file for the static looping simulator.
     pub sim_static_rinex_path: Option<PathBuf>,
 
     /// Pending RINEX file-dialog receiver for the static simulator (not persisted).
     #[serde(skip)]
     pub sim_static_rinex_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
 
-    /// WGS-84 latitude in decimal degrees (not persisted).
-    #[serde(skip)]
+    /// WGS-84 latitude in decimal degrees.
     pub sim_static_lat: String,
 
-    /// WGS-84 longitude in decimal degrees (not persisted).
-    #[serde(skip)]
+    /// WGS-84 longitude in decimal degrees.
     pub sim_static_lon: String,
 
-    /// Height above WGS-84 ellipsoid in metres (not persisted).
-    #[serde(skip)]
+    /// Height above WGS-84 ellipsoid in metres.
     pub sim_static_alt: String,
 
     /// Duration of each loop pass in seconds (not persisted).
@@ -276,8 +282,7 @@ pub struct MyApp {
     pub sim_static_rinex_dl_error: Option<String>,
 
     // ── Interactive GPS Simulator ──────────────────────────────────────────────
-    /// Path to the RINEX navigation file for the interactive simulator (not persisted).
-    #[serde(skip)]
+    /// Path to the RINEX navigation file for the interactive simulator.
     pub sim_interactive_rinex_path: Option<std::path::PathBuf>,
 
     /// Pending RINEX file-dialog receiver for the interactive simulator (not persisted).
@@ -293,16 +298,13 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_interactive_rinex_dl_error: Option<String>,
 
-    /// WGS-84 starting latitude in decimal degrees (not persisted).
-    #[serde(skip)]
+    /// WGS-84 starting latitude in decimal degrees.
     pub sim_interactive_lat: String,
 
-    /// WGS-84 starting longitude in decimal degrees (not persisted).
-    #[serde(skip)]
+    /// WGS-84 starting longitude in decimal degrees.
     pub sim_interactive_lon: String,
 
-    /// Starting height above WGS-84 ellipsoid in metres (not persisted).
-    #[serde(skip)]
+    /// Starting height above WGS-84 ellipsoid in metres.
     pub sim_interactive_alt: String,
 
     /// Shared simulation state polled by the UI for the interactive simulator (not persisted).
@@ -325,8 +327,8 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_interactive_map_tiles: Option<walkers::HttpTiles>,
 
-    /// Pan/zoom state for the interactive-tab map (not persisted).
-    #[serde(skip)]
+    /// Pan/zoom state for the interactive-tab map.
+    #[serde(serialize_with = "serialize_map_memory")]
     pub sim_interactive_map_memory: walkers::MapMemory,
 
     /// Most recent click on the interactive-tab map (not persisted).
@@ -388,8 +390,8 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_static_map_tiles: Option<walkers::HttpTiles>,
 
-    /// Pan/zoom state for the static-tab waypoint map (not persisted).
-    #[serde(skip)]
+    /// Pan/zoom state for the static-tab waypoint map.
+    #[serde(serialize_with = "serialize_map_memory")]
     pub sim_static_map_memory: walkers::MapMemory,
 
     /// Most recent click on the static-tab waypoint map (not persisted).
@@ -654,5 +656,86 @@ impl eframe::App for MyApp {
     /// Called every frame to render the UI.
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ui::update(self, ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppPage, MyApp};
+    use std::path::PathBuf;
+
+    #[test]
+    fn simulation_selections_survive_restart() -> Result<(), Box<dyn std::error::Error>> {
+        let app = MyApp {
+            sim_rinex_path: Some(PathBuf::from("dynamic.nav")),
+            sim_static_rinex_path: Some(PathBuf::from("static.nav")),
+            sim_interactive_rinex_path: Some(PathBuf::from("interactive.nav")),
+            sim_static_lat: "13.72".to_owned(),
+            sim_static_lon: "100.55".to_owned(),
+            sim_static_alt: "2".to_owned(),
+            sim_interactive_lat: "52.37".to_owned(),
+            sim_interactive_lon: "4.89".to_owned(),
+            sim_interactive_alt: "5".to_owned(),
+            ..MyApp::default()
+        };
+        let restored: MyApp = serde_json::from_str(&serde_json::to_string(&app)?)?;
+        assert_eq!(restored.current_mode, AppPage::SdrGpsSimulator);
+        assert_eq!(restored.sim_rinex_path, app.sim_rinex_path);
+        assert_eq!(restored.sim_static_rinex_path, app.sim_static_rinex_path);
+        assert_eq!(
+            restored.sim_interactive_rinex_path,
+            app.sim_interactive_rinex_path
+        );
+        assert_eq!(restored.sim_static_lat, app.sim_static_lat);
+        assert_eq!(restored.sim_static_lon, app.sim_static_lon);
+        assert_eq!(restored.sim_static_alt, app.sim_static_alt);
+        assert_eq!(restored.sim_interactive_lat, app.sim_interactive_lat);
+        assert_eq!(restored.sim_interactive_lon, app.sim_interactive_lon);
+        assert_eq!(restored.sim_interactive_alt, app.sim_interactive_alt);
+        Ok(())
+    }
+
+    #[test]
+    fn old_saved_state_remains_compatible() -> Result<(), Box<dyn std::error::Error>> {
+        let restored: MyApp = serde_json::from_str("{}")?;
+        assert_eq!(restored.current_mode, AppPage::SdrGpsSimulator);
+        assert_eq!(restored.sim_static_alt, "10.0");
+        assert_eq!(restored.sim_interactive_alt, "10.0");
+        Ok(())
+    }
+
+    #[test]
+    fn simulation_map_views_survive_restart() -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = MyApp::default();
+        let static_center = walkers::lat_lon(13.72, 100.55);
+        let interactive_center = walkers::lat_lon(52.37, 4.89);
+        app.sim_static_map_memory.center_at(static_center);
+        app.sim_static_map_memory.set_zoom(14.0)?;
+        app.sim_interactive_map_memory.center_at(interactive_center);
+        app.sim_interactive_map_memory.set_zoom(9.0)?;
+        let restored: MyApp = serde_json::from_str(&serde_json::to_string(&app)?)?;
+        let static_restored = restored
+            .sim_static_map_memory
+            .detached()
+            .ok_or("missing static center")?;
+        approx::assert_abs_diff_eq!(static_restored.x(), static_center.x(), epsilon = 1e-9);
+        approx::assert_abs_diff_eq!(static_restored.y(), static_center.y(), epsilon = 1e-9);
+        assert_eq!(restored.sim_static_map_memory.zoom(), 14.0);
+        let interactive_restored = restored
+            .sim_interactive_map_memory
+            .detached()
+            .ok_or("missing interactive center")?;
+        approx::assert_abs_diff_eq!(
+            interactive_restored.x(),
+            interactive_center.x(),
+            epsilon = 1e-9
+        );
+        approx::assert_abs_diff_eq!(
+            interactive_restored.y(),
+            interactive_center.y(),
+            epsilon = 1e-9
+        );
+        assert_eq!(restored.sim_interactive_map_memory.zoom(), 9.0);
+        Ok(())
     }
 }

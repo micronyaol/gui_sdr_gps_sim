@@ -174,7 +174,16 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
         })
         .unwrap_or_default();
 
-    let my_pos = lat_lon(52.373_086_876_219_91, 4.893_432_625_781_817); // Amsterdam fallback
+    let my_pos = lat_lon(
+        app.sim_static_lat
+            .trim()
+            .parse()
+            .unwrap_or(52.373_086_876_219_91),
+        app.sim_static_lon
+            .trim()
+            .parse()
+            .unwrap_or(4.893_432_625_781_817),
+    );
     let sim_static_map = Map::new(
         app.sim_static_map_tiles
             .as_mut()
@@ -182,6 +191,8 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
         &mut app.sim_static_map_memory,
         my_pos,
     )
+    .zoom_gesture(false)
+    .panning(false)
     .with_plugin(ClickCapturePlugin {
         out: &mut app.sim_static_map_clicked,
     })
@@ -191,8 +202,6 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     let map_resp = ui.add_sized([available_width, 250.0], sim_static_map);
     add_map_zoom_controls(
         ui.ctx(),
-    .zoom_gesture(false)
-    .panning(false)
         map_resp.rect,
         "sim_static_map_zoom",
         &mut app.sim_static_map_memory,
