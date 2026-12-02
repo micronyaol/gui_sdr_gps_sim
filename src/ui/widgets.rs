@@ -5,6 +5,16 @@
 
 use eframe::egui;
 
+pub(crate) fn map_position(lat: &str, lon: &str) -> Option<walkers::Position> {
+    let lat: f64 = lat.trim().parse().ok()?;
+    let lon: f64 = lon.trim().parse().ok()?;
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+        Some(walkers::lat_lon(lat, lon))
+    } else {
+        None
+    }
+}
+
 pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {
     if ctx.style().visuals.dark_mode {
         walkers::HttpTiles::with_options_and_style(
@@ -189,7 +199,7 @@ pub(crate) fn format_duration(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{dark_map_style, new_map_tiles};
+    use super::{dark_map_style, map_position, new_map_tiles};
     use walkers::Tiles as _;
 
     #[test]
@@ -208,5 +218,14 @@ mod tests {
                 .contains("OpenFreeMap")
         );
         assert!(!dark_map_style().layers.is_empty());
+    }
+
+    #[test]
+    fn marker_position_requires_valid_coordinates() {
+        assert_eq!(map_position(" 0 ", "0"), Some(walkers::lat_lon(0.0, 0.0)));
+        assert!(map_position("", "1").is_none());
+        assert!(map_position("NaN", "1").is_none());
+        assert!(map_position("91", "1").is_none());
+        assert!(map_position("1", "181").is_none());
     }
 }

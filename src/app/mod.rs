@@ -335,6 +335,10 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_interactive_map_clicked: Option<crate::map_plugin::ClickResult>,
 
+    /// Most recent interactive steering target (not persisted).
+    #[serde(skip)]
+    pub sim_interactive_map_target: Option<walkers::Position>,
+
     /// Oscillator PPB offset (not persisted).
     #[serde(skip)]
     pub sim_ppb: i32,
@@ -583,6 +587,7 @@ impl Default for MyApp {
             sim_interactive_map_tiles: None,
             sim_interactive_map_memory: walkers::MapMemory::default(),
             sim_interactive_map_clicked: None,
+            sim_interactive_map_target: None,
             sim_ppb: 0,
             sim_elevation_mask: 0.0,
             sim_blocked_prns: String::new(),

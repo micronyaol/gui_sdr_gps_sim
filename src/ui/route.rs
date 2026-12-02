@@ -207,6 +207,9 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
                     markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(220, 50, 50)));
                 }
             }
+            if let Some(click) = &app.map_clicked {
+                markers.push((click.position, egui::Color32::from_rgb(70, 150, 255)));
+            }
 
             ensure_map_tiles(app, ui.ctx());
             show_map_widget(

@@ -5,7 +5,7 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, map_split, section_title};
+use crate::ui::widgets::{add_map_zoom_controls, map_position, map_split, section_title};
 
 /// Compute the initial bearing (degrees, 0–360) from one geographic point to another.
 pub(crate) fn geodetic_bearing(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64) -> f64 {
@@ -158,9 +158,20 @@ fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
             }
         }
 
-        let markers: Vec<(walkers::Position, egui::Color32)> = live_pos
+        let selected_pos = if running {
+            live_pos
+        } else {
+            app.sim_interactive_map_target = None;
+            map_position(&app.sim_interactive_lat, &app.sim_interactive_lon)
+        };
+        let mut markers: Vec<(walkers::Position, egui::Color32)> = selected_pos
             .map(|p| vec![(p, egui::Color32::from_rgb(70, 150, 255))])
             .unwrap_or_default();
+        if running {
+            if let Some(target) = app.sim_interactive_map_target {
+                markers.push((target, egui::Color32::from_rgb(255, 140, 0)));
+            }
+        }
 
         if app.sim_interactive_map_tiles.is_none() {
             app.sim_interactive_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
@@ -194,6 +205,7 @@ fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
             let to_lat = click.position.y();
             let to_lon = click.position.x();
             if running {
+                app.sim_interactive_map_target = Some(click.position);
                 // While running: steer toward the clicked point.
                 let from_lat = if map_state.lat_deg != 0.0 {
                     map_state.lat_deg

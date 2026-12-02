@@ -6,7 +6,7 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, map_split, section_title};
+use crate::ui::widgets::{add_map_zoom_controls, map_position, map_split, section_title};
 
 pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     if !app.waypoints_loaded {
@@ -25,15 +25,8 @@ fn show_static_map(app: &mut MyApp, ui: &mut egui::Ui) {
     if app.sim_static_map_tiles.is_none() {
         app.sim_static_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
     }
-    let marker: Vec<_> = app
-        .sim_static_wp_selected_row
-        .and_then(|i| app.waypoints.get(i))
-        .map(|wp| {
-            vec![(
-                lat_lon(wp.lat, wp.lon),
-                egui::Color32::from_rgb(70, 150, 255),
-            )]
-        })
+    let marker: Vec<_> = map_position(&app.sim_static_lat, &app.sim_static_lon)
+        .map(|pos| vec![(pos, egui::Color32::from_rgb(70, 150, 255))])
         .unwrap_or_default();
     let pos = lat_lon(
         app.sim_static_lat
@@ -396,4 +389,44 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::show_static_map;
+    use crate::app::MyApp;
+    use eframe::egui;
+
+    #[test]
+    fn wheel_over_map_changes_zoom() {
+        let ctx = egui::Context::default();
+        let mut app = MyApp::default();
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let render = |app: &mut MyApp, events| {
+            drop(ctx.run(input(events), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| show_static_map(app, ui));
+            }));
+        };
+        render(
+            &mut app,
+            vec![egui::Event::PointerMoved(egui::pos2(400.0, 300.0))],
+        );
+        let before = app.sim_static_map_memory.zoom();
+        render(
+            &mut app,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 120.0),
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(app.sim_static_map_memory.zoom() > before);
+    }
 }

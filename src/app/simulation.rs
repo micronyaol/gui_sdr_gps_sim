@@ -226,6 +226,7 @@ impl MyApp {
     pub fn start_interactive_simulation(&mut self) {
         use std::sync::atomic::Ordering;
 
+        self.sim_interactive_map_target = None;
         #[expect(
             clippy::unwrap_used,
             reason = "mutex poison means a prior panic; reset is best-effort"
