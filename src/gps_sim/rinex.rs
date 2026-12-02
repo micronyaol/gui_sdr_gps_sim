@@ -10,10 +10,9 @@
 //!   (one record = 8 lines per SV in RINEX 3 multi-GNSS files).
 //!
 //! # Ephemeris grouping
-//! Records are grouped into *sets* by GPS time.  A new set is started when
-//! the epoch of the next record differs by more than one hour from the current
-//! set.  This lets the simulator pick the set whose reference time is closest
-//! to the desired start time.
+//! Records are grouped into chronological hourly sets, regardless of file order.
+//! Multiple records for the same satellite in an hour occupy separate sets so
+//! the simulator can select the appropriate ephemeris for its start time.
 //!
 //! # `BeiDou` time note
 //! `BeiDou` System Time (BDT) epoch is 2006-01-01 00:00:00 UTC, which corresponds
@@ -21,10 +20,11 @@
 //! and GPS time.  Parsed BDT epochs are converted to GPS time before storage.
 
 use flate2::read::GzDecoder;
+use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
 use super::error::SimError;
-use super::types::{Constellation, Ephemeris, GpsTime, IonoUtc, UtcDate, consts::MAX_EPH_SETS};
+use super::types::{Constellation, Ephemeris, GpsTime, IonoUtc, UtcDate};
 
 // ── Public data types ─────────────────────────────────────────────────────────
 
@@ -168,23 +168,9 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
     }
 
     // ── Data section ─────────────────────────────────────────────────────────
-    // GPS ephemeris state.
-    let mut gps_sets: Vec<[Ephemeris; 32]> = Vec::new();
-    let mut gps_current = [Ephemeris::default(); 32];
-    let mut gps_g0 = GpsTime { week: -1, sec: 0.0 };
-    let mut gps_count = 0usize;
-
-    // BeiDou ephemeris state.
-    let mut bds_sets: Vec<[Ephemeris; 63]> = Vec::new();
-    let mut bds_current = [Ephemeris::default(); 63];
-    let mut bds_g0 = GpsTime { week: -1, sec: 0.0 };
-    let mut bds_count = 0usize;
-
-    // Galileo ephemeris state.
-    let mut gal_sets: Vec<[Ephemeris; 36]> = Vec::new();
-    let mut gal_current = [Ephemeris::default(); 36];
-    let mut gal_g0 = GpsTime { week: -1, sec: 0.0 };
-    let mut gal_count = 0usize;
+    let mut gps_sets = BTreeMap::new();
+    let mut bds_sets = BTreeMap::new();
+    let mut gal_sets = BTreeMap::new();
 
     'records: loop {
         // Read the first line of the next satellite record.
@@ -215,7 +201,8 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
                 }
                 _ => {
                     // Skip unsupported constellations (GLONASS 'R', SBAS 'S', etc.).
-                    for _ in 0..7 {
+                    let remaining_lines = if matches!(first, 'R' | 'S') { 3 } else { 7 };
+                    for _ in 0..remaining_lines {
                         let _skip = read_line(&mut lines);
                     }
                     continue;
@@ -246,13 +233,7 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
         // Convert to GPS time; apply BDT→GPS offset for BeiDou.
         let t_raw = date.to_gps();
         let t = match constellation {
-            Constellation::BeiDou => {
-                // BDT week 0 = GPS week 1356; BDT is 14 s behind GPS.
-                GpsTime {
-                    week: t_raw.week + BDT_GPS_WEEK_OFFSET,
-                    sec: t_raw.sec + BDT_GPS_LEAP_SECS,
-                }
-            }
+            Constellation::BeiDou => t_raw.add_secs(BDT_GPS_LEAP_SECS),
             Constellation::Gps | Constellation::Galileo => t_raw,
         };
 
@@ -298,14 +279,15 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
             Constellation::BeiDou => fields[18] as i32 + BDT_GPS_WEEK_OFFSET,
             Constellation::Gps | Constellation::Galileo => fields[18] as i32,
         };
-        let toe_sec = match constellation {
-            Constellation::BeiDou => fields[8] + BDT_GPS_LEAP_SECS,
-            Constellation::Gps | Constellation::Galileo => fields[8],
-        };
         e.toe = GpsTime {
             week: toe_week,
-            sec: toe_sec,
-        };
+            sec: fields[8],
+        }
+        .add_secs(if constellation == Constellation::BeiDou {
+            BDT_GPS_LEAP_SECS
+        } else {
+            0.0
+        });
         e.cic = fields[9];
         e.omg0 = fields[10];
         e.cis = fields[11];
@@ -329,72 +311,19 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
         e.af2 = af2;
         e.toc = t;
 
-        // Store in the appropriate constellation bucket.
         match constellation {
-            Constellation::Gps => {
-                let dt = if gps_g0.week < 0 {
-                    7201.0
-                } else {
-                    t.sub(gps_g0).abs()
-                };
-                if dt > 3_600.0 {
-                    if gps_g0.week >= 0 && gps_count < MAX_EPH_SETS {
-                        gps_sets.push(gps_current);
-                        gps_count += 1;
-                    }
-                    gps_g0 = t;
-                    gps_current = [Ephemeris::default(); 32];
-                }
-                gps_current[prn - 1] = e;
-            }
-            Constellation::BeiDou => {
-                let dt = if bds_g0.week < 0 {
-                    7201.0
-                } else {
-                    t.sub(bds_g0).abs()
-                };
-                if dt > 3_600.0 {
-                    if bds_g0.week >= 0 && bds_count < MAX_EPH_SETS {
-                        bds_sets.push(bds_current);
-                        bds_count += 1;
-                    }
-                    bds_g0 = t;
-                    bds_current = [Ephemeris::default(); 63];
-                }
-                bds_current[prn - 1] = e;
-            }
-            Constellation::Galileo => {
-                let dt = if gal_g0.week < 0 {
-                    7201.0
-                } else {
-                    t.sub(gal_g0).abs()
-                };
-                if dt > 3_600.0 {
-                    if gal_g0.week >= 0 && gal_count < MAX_EPH_SETS {
-                        gal_sets.push(gal_current);
-                        gal_count += 1;
-                    }
-                    gal_g0 = t;
-                    gal_current = [Ephemeris::default(); 36];
-                }
-                gal_current[prn - 1] = e;
-            }
+            Constellation::Gps => insert_ephemeris::<32>(&mut gps_sets, prn - 1, e),
+            Constellation::BeiDou => insert_ephemeris::<63>(&mut bds_sets, prn - 1, e),
+            Constellation::Galileo => insert_ephemeris::<36>(&mut gal_sets, prn - 1, e),
         }
     }
 
-    // Push the final (possibly partial) sets.
-    if gps_g0.week >= 0 {
-        gps_sets.push(gps_current);
-        gps_count += 1;
-    }
-    if bds_g0.week >= 0 {
-        bds_sets.push(bds_current);
-        bds_count += 1;
-    }
-    if gal_g0.week >= 0 {
-        gal_sets.push(gal_current);
-        gal_count += 1;
-    }
+    let gps_sets: Vec<_> = gps_sets.into_values().flatten().collect();
+    let bds_sets: Vec<_> = bds_sets.into_values().flatten().collect();
+    let gal_sets: Vec<_> = gal_sets.into_values().flatten().collect();
+    let gps_count = gps_sets.len();
+    let bds_count = bds_sets.len();
+    let gal_count = gal_sets.len();
 
     // At least one constellation must have data.
     if gps_count == 0 && bds_count == 0 && gal_count == 0 {
@@ -415,6 +344,30 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
 }
 
 // ── Low-level helpers ─────────────────────────────────────────────────────────
+
+#[expect(
+    clippy::indexing_slicing,
+    reason = "PRN is validated for each constellation"
+)]
+fn insert_ephemeris<const N: usize>(
+    sets: &mut BTreeMap<(i32, i32), Vec<[Ephemeris; N]>>,
+    index: usize,
+    eph: Ephemeris,
+) {
+    let hour = (eph.toc.sec / 3_600.0).floor() as i32;
+    let bucket = sets.entry((eph.toc.week, hour)).or_default();
+    if let Some(slot) = bucket
+        .iter_mut()
+        .map(|set| &mut set[index])
+        .find(|slot| !slot.valid)
+    {
+        *slot = eph;
+    } else {
+        let mut set = [Ephemeris::default(); N];
+        set[index] = eph;
+        bucket.push(set);
+    }
+}
 
 /// Read the next line from the iterator, returning `UnexpectedEof` at end.
 fn read_line(lines: &mut impl Iterator<Item = io::Result<String>>) -> io::Result<String> {
@@ -453,7 +406,7 @@ fn parse_iono_floats(line: &str, start_field: usize) -> [f64; 4] {
     reason = "nums indexed 0..5; guarded by len() >= 6 check above"
 )]
 fn parse_epoch(line: &str, col0: usize) -> Result<UtcDate, SimError> {
-    let s = line.get(col0..).unwrap_or("");
+    let s = line.get(col0..col0 + 19).unwrap_or("");
     let nums: Vec<f64> = s
         .split_whitespace()
         .take(6)
@@ -468,7 +421,7 @@ fn parse_epoch(line: &str, col0: usize) -> Result<UtcDate, SimError> {
     // Two-digit year: ≥80 → 19xx, <80 → 20xx (RINEX 2 convention).
     let year = {
         let y = nums[0] as i32;
-        if y >= 80 {
+        if (80..100).contains(&y) {
             y + 1900
         } else if y < 100 {
             y + 2000
@@ -484,4 +437,118 @@ fn parse_epoch(line: &str, col0: usize) -> Result<UtcDate, SimError> {
         min: nums[4] as u8,
         sec: nums[5],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+    use crate::gps_sim::types::UtcDate;
+    use std::io::Cursor;
+
+    #[test]
+    fn satellite_ordered_records_preserve_all_ephemerides() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut data = format!(
+            "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\n",
+            "     3.04           N: GNSS NAV DATA    M", ""
+        );
+        for satellite in ["G01", "G02", "E01", "E02", "C01", "C02"] {
+            for hour in 0..15 {
+                for minute in [0, 30] {
+                    data.push_str(&format!(
+                        "{satellite} 2026 01 01 {hour:02} {minute:02} 00{:19.12E}{:19.12E}{:19.12E}\n",
+                        0.0, 0.0, 0.0
+                    ));
+                    for _ in 0..7 {
+                        data.push_str(&format!(
+                            "    {:19.12E}{:19.12E}{:19.12E}{:19.12E}\n",
+                            0.0, 0.0, 0.0, 0.0
+                        ));
+                    }
+                }
+            }
+        }
+        let nav = parse(Box::new(Cursor::new(data)))?;
+        for index in 0..2 {
+            assert_eq!(
+                nav.gps
+                    .iter()
+                    .filter(|set| set.get(index).is_some_and(|e| e.valid))
+                    .count(),
+                30
+            );
+            assert_eq!(
+                nav.galileo
+                    .iter()
+                    .filter(|set| set.get(index).is_some_and(|e| e.valid))
+                    .count(),
+                30
+            );
+            assert_eq!(
+                nav.beidou
+                    .iter()
+                    .filter(|set| set.get(index).is_some_and(|e| e.valid))
+                    .count(),
+                30
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_rinex_preserves_records_after_glonass_and_calendar_time()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut data = format!(
+            "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\n",
+            "     3.04           N: GNSS NAV DATA    M", ""
+        );
+        data.push_str("R01 2026 01 01 00 00 00 0.000000000000E+00\n");
+        data.push_str("    0\n    0\n    0\n");
+        for satellite in ["G01", "E01", "C01"] {
+            data.push_str(&format!(
+                "{satellite} 2026 01 01 00 00 00{:19.12E}{:19.12E}{:19.12E}\n",
+                -1.0, 0.0, 0.0
+            ));
+            for _ in 0..7 {
+                data.push_str(&format!(
+                    "    {:19.12E}{:19.12E}{:19.12E}{:19.12E}\n",
+                    0.0, 0.0, 0.0, 0.0
+                ));
+            }
+        }
+        let nav = parse(Box::new(Cursor::new(data)))?;
+        let gps = nav
+            .gps
+            .first()
+            .and_then(|set| set.first())
+            .ok_or("missing GPS")?;
+        let galileo = nav
+            .galileo
+            .first()
+            .and_then(|set| set.first())
+            .ok_or("missing Galileo")?;
+        let beidou = nav
+            .beidou
+            .first()
+            .and_then(|set| set.first())
+            .ok_or("missing BeiDou")?;
+        assert!(gps.valid);
+        assert!(galileo.valid);
+        assert!(beidou.valid);
+        let gps_epoch = UtcDate {
+            year: 2026,
+            month: 1,
+            day: 1,
+            hour: 0,
+            min: 0,
+            sec: 0.0,
+        }
+        .to_gps();
+        assert_eq!(gps.toc.week, gps_epoch.week);
+        assert_eq!(gps.toc.sec, gps_epoch.sec);
+        assert_eq!(beidou.toc.week, gps_epoch.week);
+        assert_eq!(beidou.toc.sec, gps_epoch.sec + 14.0);
+        assert_eq!(gps.af0, -1.0);
+        Ok(())
+    }
 }
