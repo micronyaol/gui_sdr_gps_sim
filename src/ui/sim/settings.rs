@@ -261,15 +261,15 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             });
             ui.horizontal(|ui| {
                 ui.label("Sample Rate:").on_hover_text(
-                    "Baseband IQ sample rate sent to the HackRF. \
-                         Must be at least 2.046 MHz for GPS L1 C/A.",
+                    "Baseband IQ sample rate for all outputs. Below 2.046 MHz, \
+                         GPS L1 C/A aliases and receiver performance may degrade.",
                 );
                 ui.add(
-                    egui::Slider::new(&mut app.sim_frequency, 1_000_000..=20_000_000)
+                    egui::Slider::new(&mut app.sim_frequency, 1_250_000..=20_000_000)
                         .suffix(" Hz")
-                        .step_by(100_000.0),
+                        .step_by(50_000.0),
                 )
-                .on_hover_text("Baseband sample rate in Hz (1 – 20 MHz).");
+                .on_hover_text("Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).");
             });
             ui.horizontal(|ui| {
                 ui.label("Centre frequency:");
