@@ -7,8 +7,8 @@
 use super::coords::{ecef_to_llh, ecef_to_neu, ltc_matrix, neu_to_azel};
 use super::ionosphere::klobuchar_delay;
 use super::types::{
-    Ephemeris, GpsTime, IonoUtc,
-    consts::{GM_EARTH, OMEGA_EARTH, SPEED_OF_LIGHT},
+    Constellation, Ephemeris, GalUtc, GpsTime, IonoUtc,
+    consts::{OMEGA_EARTH, SPEED_OF_LIGHT},
 };
 
 // ── Satellite state ───────────────────────────────────────────────────────────
@@ -55,7 +55,7 @@ pub fn sat_pos(eph: &Ephemeris, t: GpsTime) -> SatState {
 
     // ── 2. Corrected mean motion ──────────────────────────────────────────────
     let a = eph.sqrta * eph.sqrta; // semi-major axis (m)
-    let n0 = (GM_EARTH / (a * a * a)).sqrt(); // Keplerian mean motion (rad/s)
+    let n0 = (eph.constellation.gm() / (a * a * a)).sqrt(); // Keplerian mean motion (rad/s)
     let n = n0 + eph.deltan; // corrected mean motion
 
     // ── 3. Mean anomaly ───────────────────────────────────────────────────────
@@ -179,23 +179,74 @@ pub struct RangeResult {
     pub rate: f64,
 }
 
+/// Environment-dependent switches of [`compute_range_with`].
+#[derive(Debug, Clone, Copy)]
+pub struct RangeEnv {
+    /// Add the Saastamoinen tropospheric delay.
+    pub tropo: bool,
+    /// Galileo–GPS time offset parameters; zero when the RINEX file has none.
+    pub gal_utc: GalUtc,
+}
+
+impl Default for RangeEnv {
+    fn default() -> Self {
+        Self {
+            tropo: true,
+            gal_utc: GalUtc::default(),
+        }
+    }
+}
+
+/// [`compute_range_with`] using the default [`RangeEnv`] (troposphere on, no GGTO).
+pub fn compute_range(
+    eph: &Ephemeris,
+    iono: &IonoUtc,
+    grx: GpsTime,
+    rx_ecef: [f64; 3],
+) -> Option<RangeResult> {
+    compute_range_with(eph, iono, &RangeEnv::default(), grx, rx_ecef)
+}
+
 /// Compute the pseudorange and Doppler for one satellite at GPS time `grx`.
 ///
+/// Galileo satellites are evaluated at `grx + GGTO` and the pseudorange is
+/// corrected by `−c · GGTO`, so the receiver sees Galileo System Time referred
+/// to the GPS time scale it is simulating (the C reference's `computeRangeSys`).
+///
 /// Returns `None` if the satellite is below the horizon (elevation < 0).
+pub fn compute_range_with(
+    eph: &Ephemeris,
+    iono: &IonoUtc,
+    env: &RangeEnv,
+    grx: GpsTime,
+    rx_ecef: [f64; 3],
+) -> Option<RangeResult> {
+    if eph.constellation != Constellation::Galileo {
+        return compute_range_core(eph, iono, env.tropo, grx, rx_ecef);
+    }
+    let ggto = env.gal_utc.ggto(grx);
+    let mut rho = compute_range_core(eph, iono, env.tropo, grx.add_secs(ggto), rx_ecef)?;
+    rho.range -= SPEED_OF_LIGHT * ggto;
+    rho.g = grx;
+    Some(rho)
+}
+
+/// Compute the pseudorange and Doppler for one satellite at GPS time `grx`.
 ///
 /// # Algorithm
 /// 1. Propagate satellite to `grx`.
 /// 2. First-pass geometric range → signal travel time τ.
 /// 3. Apply Sagnac correction: rotate satellite position by `Ω_e` · τ.
 /// 4. Final range, range rate, azimuth, elevation.
-/// 5. Add Klobuchar ionospheric delay.
+/// 5. Add Klobuchar ionospheric delay and (optionally) tropospheric delay.
 #[expect(
     clippy::indexing_slicing,
     reason = "from_fn guarantees i<3; pos_ecef, rx_ecef, rot_pos, vel_ecef, d_pos are all fixed-size [f64;3]"
 )]
-pub fn compute_range(
+fn compute_range_core(
     eph: &Ephemeris,
     iono: &IonoUtc,
+    tropo: bool,
     grx: GpsTime,
     rx_ecef: [f64; 3],
 ) -> Option<RangeResult> {
@@ -237,7 +288,11 @@ pub fn compute_range(
     // ── Pseudorange = geometric - clock_bias + iono + tropo ──────────────────
     let llh_arr = [rx_llh.lat_rad, rx_llh.lon_rad, rx_llh.height_m];
     let iono_m = klobuchar_delay(iono, grx, llh_arr, [az, el]);
-    let trop_m = super::troposphere::tropospheric_delay(el, rx_llh.height_m);
+    let trop_m = if tropo {
+        super::troposphere::tropospheric_delay(el, rx_llh.lat_rad, rx_llh.height_m)
+    } else {
+        0.0
+    };
     let range = d - SPEED_OF_LIGHT * state.clk_bias + iono_m + trop_m;
 
     #[expect(
@@ -281,6 +336,12 @@ mod tests {
         let iono = IonoUtc::default();
         let rx = llh_to_ecef(Location::degrees(52.3791, 4.9003, 5.0));
         let h = 0.5_f64;
+        // The analytic rate is purely geometric; the troposphere's own rate (large
+        // near the horizon) is not part of it.
+        let env = RangeEnv {
+            tropo: false,
+            ..RangeEnv::default()
+        };
 
         // Sweep a full orbit so every eccentric anomaly is covered, including the
         // perigee/apogee region the old code special-cased.
@@ -296,19 +357,21 @@ mod tests {
                 sec: eph.toe.sec + 600.0,
             };
             let (Some(a), Some(b), Some(c)) = (
-                compute_range(&eph, &iono, g, rx),
-                compute_range(
+                compute_range_with(&eph, &iono, &env, g, rx),
+                compute_range_with(
                     &eph,
                     &iono,
+                    &env,
                     GpsTime {
                         week: g.week,
                         sec: g.sec - h,
                     },
                     rx,
                 ),
-                compute_range(
+                compute_range_with(
                     &eph,
                     &iono,
+                    &env,
                     GpsTime {
                         week: g.week,
                         sec: g.sec + h,
@@ -331,6 +394,102 @@ mod tests {
         assert!(
             worst < 0.05,
             "range rate is off by {worst:.3} m/s from the derivative of its own range",
+        );
+    }
+
+    /// Galileo System Time runs `GGTO` ahead of GPS time. The pseudorange must
+    /// shrink by `c · GGTO` (the satellite moves only millimetres in that time),
+    /// the result stays stamped with the receiver's GPS time, and GPS satellites
+    /// ignore the offset entirely.
+    #[test]
+    fn ggto_shifts_galileo_range_only() {
+        use crate::gps_sim::types::GalUtc;
+
+        let rx = llh_to_ecef(Location::degrees(52.3791, 4.9003, 5.0));
+        let iono = IonoUtc::default();
+        let ggto = 2.0e-8; // 20 ns ≈ 6 m
+        let env = RangeEnv {
+            tropo: true,
+            gal_utc: GalUtc {
+                a0g: ggto,
+                ..GalUtc::default()
+            },
+        };
+        let plain = RangeEnv::default();
+        let g = GpsTime {
+            week: 2300,
+            sec: 600.0,
+        };
+        let mut checked = 0;
+        for k in 0..48 {
+            let mut eph = dummy_eph();
+            eph.m0 = f64::from(k) * std::f64::consts::TAU / 48.0;
+            eph.constellation = Constellation::Galileo;
+            let (Some(with), Some(without)) = (
+                compute_range_with(&eph, &iono, &env, g, rx),
+                compute_range_with(&eph, &iono, &plain, g, rx),
+            ) else {
+                continue;
+            };
+            checked += 1;
+            let shift = without.range - with.range;
+            assert!(
+                (shift - SPEED_OF_LIGHT * ggto).abs() < 0.02,
+                "range shift {shift} m, expected {} m",
+                SPEED_OF_LIGHT * ggto
+            );
+            assert_eq!(with.g, g, "range stays stamped with GPS time");
+
+            eph.constellation = Constellation::Gps;
+            let (Some(a), Some(b)) = (
+                compute_range_with(&eph, &iono, &env, g, rx),
+                compute_range_with(&eph, &iono, &plain, g, rx),
+            ) else {
+                continue;
+            };
+            assert_eq!(a.range, b.range, "GPS ignores GGTO");
+        }
+        assert!(
+            checked >= 8,
+            "expected several visible epochs, got {checked}"
+        );
+    }
+
+    /// Turning the troposphere off removes exactly the Saastamoinen delay.
+    #[test]
+    fn tropospheric_delay_flag_removes_the_delay() {
+        let rx = llh_to_ecef(Location::degrees(52.3791, 4.9003, 5.0));
+        let iono = IonoUtc::default();
+        let off = RangeEnv {
+            tropo: false,
+            ..RangeEnv::default()
+        };
+        let g = GpsTime {
+            week: 2300,
+            sec: 600.0,
+        };
+        let mut checked = 0;
+        for k in 0..48 {
+            let mut eph = dummy_eph();
+            eph.m0 = f64::from(k) * std::f64::consts::TAU / 48.0;
+            let (Some(on), Some(no)) = (
+                compute_range(&eph, &iono, g, rx),
+                compute_range_with(&eph, &iono, &off, g, rx),
+            ) else {
+                continue;
+            };
+            checked += 1;
+            let expected = super::super::troposphere::tropospheric_delay(
+                on.azel[1],
+                52.3791_f64.to_radians(),
+                5.0,
+            );
+            assert!((on.range - no.range - expected).abs() < 1e-6);
+            assert!(on.range > no.range);
+        }
+        assert!(
+            checked >= 8,
+            "expected several visible epochs, got {checked}"
         );
     }
 

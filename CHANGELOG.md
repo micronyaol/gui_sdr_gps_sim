@@ -5,6 +5,36 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+
+- **BeiDou B1C support.** The B1C signal generator, the BeiDou RINEX (`C`)
+  records, the `use_beidou` builder option and the "BeiDou B1C" checkbox are
+  gone; the saved `sim_use_beidou` setting is ignored. GPS L1 C/A and Galileo E1
+  are unchanged.
+
+### Added
+
+- **Full Galileo E1 CBOC(6,1,1/11)** waveform with precomputed lookup tables;
+  Galileo defaults to 15 MSPS (BOC(6,1) is dropped with a warning below
+  14.322 MSPS).
+- **GGTO, GST-UTC and ionosphere** parsed from the RINEX 3 header and applied to
+  the Galileo range; I/NAV now carries word types 0–10 (almanac, GST-UTC, GGTO)
+  on the ICD page schedule.
+- **Tropospheric delay option** (`tropospheric_delay(bool)`, Settings checkbox,
+  default on).
+
+### Changed
+
+- The troposphere model is now Saastamoinen (previously Hopfield); the sc8
+  quantiser saturates instead of wrapping.
+- **Galileo E1 is now generated to the Open Service ICD.** Replaces the
+  placeholder LFSR codes, 4.092 Mcps chip rate and GPS-LNAV message with the real
+  E1-B / E1-C memory codes (1.023 Mcps), the CS25 secondary code, BOC(1,1)
+  sub-carrier modulation and an I/NAV message (word types 0–5, CRC-24Q, rate-1/2
+  FEC, interleaving, sync pattern). Not yet verified against a real receiver.
+
 ## [0.2.1] — 2026-09-03
 
 ### Fixed

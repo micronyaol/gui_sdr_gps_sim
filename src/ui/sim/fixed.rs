@@ -71,8 +71,6 @@ fn show_static_map(app: &mut MyApp, ui: &mut egui::Ui) {
     reason = "static tab: RINEX file group, waypoint picker, map, position group, control buttons, and status panel"
 )]
 fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
-    use std::sync::atomic::Ordering;
-
     ui.add_space(4.0);
 
     // ── Waypoint picker ───────────────────────────────────────────────────────
@@ -192,35 +190,6 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         !app.sim_static_lat.trim().is_empty() && app.sim_static_lat.trim().parse::<f64>().is_ok();
     let lon_ok =
         !app.sim_static_lon.trim().is_empty() && app.sim_static_lon.trim().parse::<f64>().is_ok();
-    let ready = app.sim_rinex_path.is_some()
-        && app.sim_rinex_analysis.is_none()
-        && lat_ok
-        && lon_ok
-        && !running;
-
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(ready, |ui| {
-            if ui
-                .button(egui::RichText::new("  ▶  Start Loop  ").size(15.0))
-                .on_hover_text(
-                    "Streams the static position indefinitely, restarting every loop pass.",
-                )
-                .clicked()
-            {
-                app.start_static_simulation();
-            }
-        });
-
-        if running
-            && ui
-                .button(egui::RichText::new("  ■  Stop  ").size(15.0))
-                .on_hover_text("Stop the looping simulation and release the HackRF device.")
-                .clicked()
-        {
-            app.sim_static_stop_flag.store(true, Ordering::Relaxed);
-        }
-    });
-
     if !lat_ok || !lon_ok {
         ui.label(
             egui::RichText::new("Enter a valid latitude and longitude to enable start.")

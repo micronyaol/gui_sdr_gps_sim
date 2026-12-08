@@ -60,7 +60,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/simulator/mod.rs` | Public API of the simulator module; also hosts `open_file_dialog()` |
 | `src/simulator/state.rs` | `SimSettings`, `SimState`, `SimStatus` — shared between worker and UI |
 | `src/simulator/worker.rs` | `run()` / `run_static_loop()` — thin wrappers that delegate to `gps_sim::Simulator` |
-| `src/gps_sim/` | GPS L1 C/A baseband signal simulator. Sub-modules: `types`, `coords`, `orbit`, `ionosphere`, `troposphere`, `codegen`, `navmsg`, `rinex`, `signal`, `fifo`, `hackrf`, `channel` (private), `sim` (private). Public entry point: `Simulator::builder()`. See **GPS simulator notes** below. |
+| `src/gps_sim/` | GPS L1 C/A baseband signal simulator. Sub-modules: `types`, `coords`, `orbit`, `ionosphere`, `troposphere`, `cboc`, `inav`, `galileo`, `codegen`, `navmsg`, `rinex`, `signal`, `fifo`, `hackrf`, `channel` (private), `sim` (private). Public entry point: `Simulator::builder()`. See **GPS simulator notes** below. |
 | `src/rinex.rs` | Downloads today's broadcast RINEX nav file from CDDIS via anonymous FTPS; re-exports `paths::rinex_dir` |
 | `src/map_plugin.rs` | walkers `Plugin` impls: `ClickCapturePlugin`, `WaypointMarkerPlugin`, `RouteLinePlugin`, `EditableRoutePlugin`, `PolylinePlugin` |
 | `src/paths.rs` | `data_root()` — resolves the writable application data root once per process; `umf_dir()` / `waypoint_dir()` / `rinex_dir()` create and return directories under it |
@@ -96,10 +96,16 @@ Each constellation declares `chip_rate()`, `nyquist_rate()` (= 2 × chip rate), 
 | Constellation | Chip rate | Nyquist | Preferred | On HackRF/Pluto | Samples/chip |
 |---|---|---|---|---|---|
 | GPS L1 C/A only | 1.023 Mcps | 2.05 MSPS | 3 MSPS | 3 MSPS | 2.93 |
-| Galileo E1-B | 4.092 Mcps | 8.18 MSPS | 10 MSPS | 10 MSPS | 2.44 |
-| BeiDou B1C | 10.23 Mcps | 20.46 MSPS | 25 MSPS | 20 MSPS (clamped) | 2.44 / 1.95 |
+| Galileo E1 CBOC(6,1,1/11) | 1.023 Mcps | 4.09 MSPS | 15 MSPS | 15 MSPS | 14.7 |
 
-Clamping below Nyquist logs a `log::warn!` rather than failing — an aliased B1C signal is still the best a HackRF can do. Sinks with no hardware in the path get the full 25 MSPS, so B1C IQ recordings are usable by an external receiver.
+Clamping below Nyquist (not reachable with GPS and Galileo today) logs a `log::warn!` rather than failing.
+
+*Galileo E1 (CBOC, GGTO, I/NAV, troposphere)* — ported from `gpssim.c` in `gnss-sdr-sim`:
+- `cboc.rs` builds the CBOC(6,1,1/11) lookup tables once per run (`CbocTables::new(fs)`): E1-B and E1-C tables `[3][2048]` (previous/current/next chip) integrate the sub-carrier over each sample window. The BOC(6,1) term (beta² = 1/11) needs a rate of at least 14.322 MSPS; below it `new` logs a warning and drops to BOC(1,1) (beta = 0). The sub-carrier is driven off the code phase, so it stays locked through `Channel::resync`.
+- Galileo gain = `GAL_REF_RANGE / range × ant_gain × GAL_E1_AMP` (23 222 km, 0.8167); the shared ±250 table and `>> 4` scaling are unchanged, and the sc8 output saturates instead of wrapping.
+- GGTO: `GalUtc` (parsed from the RINEX 3 header `GAGP`, `GAUT`, and GAL `IONOSPHERIC CORR`) is applied in `orbit::compute_range_with` — the Galileo orbit is evaluated at `grx + ggto`, `c·ggto` is subtracted from the pseudorange and `rho.g = grx`. It is broadcast in I/NAV word type 10.
+- `inav.rs` follows `galWord` / `generateGalNavMsg`: word types 0–10 (almanac built from the ephemerides in use, GST-UTC, ionosphere/BGD/health), the 16-page ICD page table, SSP, CRC-24Q, FEC and interleaving. Word types 16–22 and OSNMA are not transmitted; leap-second fields use the C defaults. Galileo records: raw health bits, `sisa` = field 20, BGD E1-E5a/E5b = fields 22/23, I/NAV records only; satellites with E1-B health bits set are skipped.
+- `troposphere.rs` is the Saastamoinen model (standard atmosphere, 70 % humidity, 1/cos z); 0 outside −100…10 000 m. `SimulatorBuilder::tropospheric_delay(bool)` (default true) and the persisted `sim_tropospheric_delay` setting switch it off. Galileo PRNs 37–50 are not supported.
 
 The rate flows from `effective_sample_rate()` → each `run_*` backend → `generate_iq(sample_rate)`, which computes `dt = 1/rate` and `samples_per_step = STEP_SECS * rate` at runtime. The HackRF hardware is configured at the same rate to keep TX and IQ generation in sync.
 
@@ -130,8 +136,6 @@ A receiver can acquire and track a perfectly-formed signal and still never repor
 5. **The frame wrap must always advance.** `advance_nav_bit()` swaps in the frame built by `prepare_next_frame()`; if none has been built it builds one itself rather than keeping the current frame. A channel can start anywhere in its frame — `init_code_phase` positions it from the *transmit* time, so any run beginning on or just after a 30-second epoch starts in the final subframe (word ≥ 40) and reaches its first wrap within ~70 ms, long before `generate_iq` gets to its once-per-100 ms `prepare_next_frame()` call. Re-transmitting the old frame there leaves the TOW exactly 30 s behind the signal *permanently*: parity holds, bit sync holds, the ephemeris decodes, and the receiver places every satellite 30 s of orbit — a few km of range, varying per satellite — from where it is, so the least-squares residuals never close. `Channel::new` also pre-builds the successor so the common case stays a plain copy.
 
 The frame buffer is sized to exactly one frame so the word counter wraps precisely on the frame boundary — a buffer longer than a frame transmits dead words. `Channel::prepare_next_frame()` builds the following frame once the channel reaches word 40, and `advance_nav_bit()` swaps it in at the wrap, carrying `last_word` across so parity chains unbroken. Both are driven by the channel's own word counter rather than the step index, so frames stay aligned with that satellite's Doppler-shifted bit stream.
-
-*Known hard limit*: BeiDou B1C (10.23 Mcps) needs >20.46 MSPS, which exceeds the HackRF's 20 MSPS maximum — over-the-air B1C is aliased at 1.95 samples/chip and the simulator warns about it. This is a hardware ceiling only: file/UDP/TCP sinks generate B1C at 25 MSPS, above Nyquist. GPS and Galileo clear Nyquist on every sink.
 
 **Scenario time and ephemeris selection (`sim.rs`) — what a receiver checks that a decoder does not:**
 

@@ -16,8 +16,8 @@
 //! [`gps_sim`] reads a RINEX navigation file, picks the ephemeris a receiver
 //! would hold at the scenario time, allocates a channel per visible satellite,
 //! and accumulates their spreading codes and navigation messages into a single
-//! interleaved 8-bit IQ stream at 1575.42 MHz. GPS L1 C/A, Galileo E1-B and
-//! `BeiDou` B1C share that carrier and can be combined into one stream. The
+//! interleaved 8-bit IQ stream at 1575.42 MHz. GPS L1 C/A and Galileo E1-B
+//! share that carrier and can be combined into one stream. The
 //! result goes to a `HackRF` One, an IQ file, or a network socket.
 //!
 //! # A warning worth repeating

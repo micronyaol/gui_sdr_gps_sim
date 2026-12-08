@@ -43,11 +43,20 @@ pub mod consts {
     /// C/A code chip rate (chips/s).
     pub const CODE_FREQ_CA: f64 = 1_023_000.0;
 
-    /// `BeiDou` B1C data-component chip rate (chips/s).
-    pub const CHIP_RATE_BEIDOU: f64 = 10_230_000.0;
+    /// Galileo E1 primary-code chip rate (chips/s).  E1 is BOC(1,1)-modulated, so
+    /// the signal occupies roughly four times the chip rate in bandwidth.
+    pub const CHIP_RATE_GALILEO: f64 = 1_023_000.0;
 
-    /// Galileo E1-B chip rate (chips/s).
-    pub const CHIP_RATE_GALILEO: f64 = 4_092_000.0;
+    /// Lowest IQ sample rate that carries the BOC(6,1) term of Galileo's
+    /// CBOC(6,1,1/11) waveform (Hz); below it the term is dropped.
+    pub const GAL_CBOC_MIN_FS: f64 = 14.322e6;
+
+    /// Galileo E1 amplitude relative to GPS C/A at equal path loss.
+    pub const GAL_E1_AMP: f64 = 0.8167;
+
+    /// Reference range (m) Galileo path loss is normalised to
+    /// (GPS uses 20 200 km).
+    pub const GAL_REF_RANGE: f64 = 23_222_000.0;
 
     /// Carrier-to-code frequency ratio = `FREQ_L1` / `CODE_FREQ_CA` = 1540.
     ///
@@ -84,7 +93,7 @@ pub mod consts {
     pub const SAMPLES_PER_STEP: usize = (STEP_SECS / DT) as usize;
 
     /// Maximum number of simultaneously tracked satellites.
-    /// Increased to 24 to support multi-constellation (GPS + `BeiDou` + Galileo).
+    /// Increased to 24 to support multi-constellation (GPS + Galileo).
     pub const MAX_CHANNELS: usize = 24;
 
     /// Total number of GPS PRNs (1–32).
@@ -103,7 +112,7 @@ pub mod consts {
 
 /// Identifies which GNSS constellation a satellite belongs to.
 ///
-/// All three supported constellations share the L1/B1C/E1 carrier at 1575.42 MHz,
+/// Both supported constellations share the L1/E1 carrier at 1575.42 MHz,
 /// so their IQ contributions can be combined in a single output buffer.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, Default,
@@ -112,8 +121,6 @@ pub enum Constellation {
     /// GPS L1 C/A (IS-GPS-200, WGS-84 reference frame).
     #[default]
     Gps,
-    /// `BeiDou` B1C (BDS-SIS-ICD-B1C, CGCS2000 reference frame).
-    BeiDou,
     /// Galileo E1-B (Galileo OS SIS ICD, GTRF reference frame).
     Galileo,
 }
@@ -122,32 +129,30 @@ impl Constellation {
     /// Earth gravitational constant μ = GM (m³/s²) for this constellation's reference frame.
     pub fn gm(self) -> f64 {
         match self {
-            Self::Gps => 3.986_005e14,                        // WGS-84
-            Self::BeiDou | Self::Galileo => 3.986_004_418e14, // CGCS2000 / GTRF ≈ CGCS2000
+            Self::Gps => 3.986_005e14,         // WGS-84
+            Self::Galileo => 3.986_004_418e14, // GTRF ≈ CGCS2000
         }
     }
 
     /// Earth rotation rate (rad/s) for this constellation's reference frame.
     pub fn omega_e(self) -> f64 {
         match self {
-            Self::BeiDou => 7.292_115_0e-5, // CGCS2000 (slightly different)
             Self::Gps | Self::Galileo => 7.292_115_146_7e-5, // WGS-84 / GTRF
         }
     }
 
     /// Carrier frequency in Hz.
     ///
-    /// All three supported signals share the 1575.42 MHz L1/B1C/E1 carrier so
+    /// Both supported signals share the 1575.42 MHz L1/E1 carrier so
     /// they can be combined into the same IQ output buffer.
     pub fn carrier_freq(self) -> f64 {
-        1_575_420_000.0 // L1 / B1C / E1 = 1575.42 MHz
+        1_575_420_000.0 // L1 / E1 = 1575.42 MHz
     }
 
     /// Maximum defined PRN number for this constellation.
     pub fn max_svs(self) -> u8 {
         match self {
             Self::Gps => 32,
-            Self::BeiDou => 63,
             Self::Galileo => 36,
         }
     }
@@ -156,28 +161,32 @@ impl Constellation {
     pub fn chip_rate(self) -> f64 {
         match self {
             Self::Gps => consts::CODE_FREQ_CA,
-            Self::BeiDou => consts::CHIP_RATE_BEIDOU,
             Self::Galileo => consts::CHIP_RATE_GALILEO,
         }
     }
 
     /// Minimum IQ sample rate that satisfies Nyquist for this signal's main lobe.
     ///
-    /// Equals `2 × chip_rate`.  Sampling below this aliases the main lobe and
-    /// degrades the correlation peak a receiver sees.
+    /// Equals `2 × chip_rate` for the BPSK signal.  Galileo E1 is BOC(1,1): its
+    /// main lobes sit ±1.023 MHz from the carrier and reach ±2.046 MHz, so it
+    /// needs `4 × chip_rate`.  Sampling below this aliases the main lobe and
+    /// degrades the correlation peak a receiver sees.  The BOC(6,1) term of the
+    /// full CBOC waveform needs [`consts::GAL_CBOC_MIN_FS`] instead.
     pub fn nyquist_rate(self) -> f64 {
-        2.0 * self.chip_rate()
+        match self {
+            Self::Galileo => 4.0 * self.chip_rate(),
+            Self::Gps => 2.0 * self.chip_rate(),
+        }
     }
 
     /// IQ sample rate this signal is generated at when nothing constrains it.
     ///
-    /// Chosen at ~2.4–2.9 samples/chip: comfortably above [`Self::nyquist_rate`]
-    /// while keeping the per-sample generation cost bounded.
+    /// Galileo defaults to 15 MSPS, the lowest convenient rate that carries the
+    /// BOC(6,1) term of CBOC(6,1,1/11) (its upper lobe edge is at ±7.16 MHz).
     pub fn preferred_sample_rate(self) -> f64 {
         match self {
             Self::Gps => consts::SAMPLE_RATE, // 3 MSPS — 2.93 samples/chip
-            Self::Galileo => 10_000_000.0,    // 10 MSPS — 2.44 samples/chip
-            Self::BeiDou => 25_000_000.0,     // 25 MSPS — 2.44 samples/chip
+            Self::Galileo => 15_000_000.0,    // 15 MSPS — full CBOC, 14.7 samples/chip
         }
     }
 }
@@ -349,8 +358,10 @@ pub struct Ephemeris {
     /// Which GNSS constellation this ephemeris belongs to.
     pub constellation: Constellation,
 
-    /// SV health word (0 = healthy; >31 = unhealthy per IS-GPS-200 §20.3.3.3).
-    /// Values in (0, 32) have 32 added during parsing to set the MSB.
+    /// SV health word. GPS: 0 = healthy, >31 = unhealthy per IS-GPS-200 §20.3.3.3
+    /// (values in (0, 32) have 32 added during parsing to set the MSB). Galileo:
+    /// the raw RINEX health bits (bit 0 E1-B DVS, bits 1–2 E1-B HS, bit 6 E5b DVS,
+    /// bits 7–8 E5b HS), stored unmodified.
     pub svh: i32,
 
     /// Signal accuracy index (URA index).
@@ -367,8 +378,13 @@ pub struct Ephemeris {
     pub toe: GpsTime,
 
     // ── Clock correction ─────────────────────────────────────────────────────
-    /// Group delay differential (s).
+    /// Group delay differential (s). For Galileo this is BGD(E1,E5b), the delay
+    /// that applies to the I/NAV clock on single-frequency E1.
     pub tgd: f64,
+    /// Galileo BGD(E1,E5a) broadcast group delay (s); unused by GPS.
+    pub bgda: f64,
+    /// Galileo signal-in-space accuracy (m); unused by GPS.
+    pub sisa: f64,
     /// Clock bias at TOC (s).
     pub af0: f64,
     /// Clock drift (s/s).
@@ -443,6 +459,43 @@ pub struct IonoUtc {
     pub wnt: i32,
 }
 
+/// Galileo-specific header parameters of a RINEX 3 navigation file.
+///
+/// Holds the NeQuick-G ionosphere coefficients, GST–UTC conversion and the Galileo–GPS
+/// time offset (GGTO). All zero when the file does not carry them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct GalUtc {
+    /// Effective ionisation level coefficients `ai0`, `ai1`, `ai2`.
+    pub ai: [f64; 3],
+    /// GST–UTC polynomial constant term (s).
+    pub a0: f64,
+    /// GST–UTC polynomial linear term (s/s).
+    pub a1: f64,
+    /// GST–UTC reference time (s of week).
+    pub tot: i32,
+    /// GST–UTC reference week (continuous count, same numbering as the GPS week).
+    pub wnt: i32,
+    /// GGTO constant term `A0G` (s).
+    pub a0g: f64,
+    /// GGTO rate term `A1G` (s/s).
+    pub a1g: f64,
+    /// GGTO reference time `t0G` (s of week).
+    pub t0g: i32,
+    /// GGTO reference week `WN0G` (continuous count).
+    pub wn0g: i32,
+}
+
+impl GalUtc {
+    /// Galileo–GPS time offset `GST − GPST` (s) at GPS time `g`:
+    /// `A0G + A1G · (g − t0G)`.
+    pub fn ggto(&self, g: GpsTime) -> f64 {
+        self.a0g
+            + self.a1g
+                * ((g.sec - f64::from(self.t0g))
+                    + f64::from(g.week - self.wn0g) * GpsTime::SECS_PER_WEEK)
+    }
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -457,32 +510,27 @@ mod tests {
         assert_eq!(Constellation::Gps.gm(), 3.986_005e14);
     }
 
-    /// `BeiDou` and Galileo use CGCS2000 / GTRF which differs from WGS-84.
+    /// Galileo uses GTRF, whose GM differs from WGS-84.
     #[test]
-    fn beidou_galileo_gm_differ_from_gps() {
-        let gps_gm = Constellation::Gps.gm();
-        assert_ne!(Constellation::BeiDou.gm(), gps_gm);
-        assert_eq!(Constellation::BeiDou.gm(), Constellation::Galileo.gm());
+    fn galileo_gm_differs_from_gps() {
+        assert_ne!(Constellation::Galileo.gm(), Constellation::Gps.gm());
     }
 
-    /// `BeiDou` Earth rotation rate (CGCS2000) differs slightly from WGS-84.
+    /// Galileo's Earth rotation rate matches WGS-84.
     #[test]
     fn omega_e_differs_by_constellation() {
         let gps_oe = Constellation::Gps.omega_e();
-        let bds_oe = Constellation::BeiDou.omega_e();
         let gal_oe = Constellation::Galileo.omega_e();
-        assert_ne!(bds_oe, gps_oe, "BeiDou omega_e should differ from GPS");
         assert_eq!(
             gal_oe, gps_oe,
             "Galileo omega_e should match GPS (WGS-84/GTRF)"
         );
     }
 
-    /// All three constellations share the 1575.42 MHz carrier.
+    /// Both constellations share the 1575.42 MHz carrier.
     #[test]
     fn shared_carrier_frequency() {
         assert_eq!(Constellation::Gps.carrier_freq(), 1_575_420_000.0);
-        assert_eq!(Constellation::BeiDou.carrier_freq(), 1_575_420_000.0);
         assert_eq!(Constellation::Galileo.carrier_freq(), 1_575_420_000.0);
     }
 
@@ -490,7 +538,6 @@ mod tests {
     #[test]
     fn max_svs() {
         assert_eq!(Constellation::Gps.max_svs(), 32);
-        assert_eq!(Constellation::BeiDou.max_svs(), 63);
         assert_eq!(Constellation::Galileo.max_svs(), 36);
     }
 
@@ -549,31 +596,6 @@ mod tests {
         let gps = utc.to_gps();
         assert_eq!(gps.week, 0, "GPS epoch should be week 0");
         assert!(gps.sec.abs() < 1e-9, "GPS epoch should be sec 0");
-    }
-
-    /// `BeiDou` time epoch (1 Jan 2006 00:00:00 UTC) falls in GPS week 1356.
-    ///
-    /// `UtcDate::to_gps()` is a pure calendar conversion with no leap-second
-    /// correction.  The 14-second BDT→GPS offset (`BDT_GPS_LEAP_SECS`) is added
-    /// separately in the RINEX parser, not here.
-    #[test]
-    fn bdt_epoch_calendar_is_gps_week_1356() {
-        let utc = UtcDate {
-            year: 2006,
-            month: 1,
-            day: 1,
-            hour: 0,
-            min: 0,
-            sec: 0.0,
-        };
-        let gps = utc.to_gps();
-        assert_eq!(
-            gps.week, 1356,
-            "BDT epoch calendar date should map to GPS week 1356"
-        );
-        // sec = 0 because UtcDate::to_gps does not apply leap seconds;
-        // the +14 s GPST–BDT offset is applied in rinex.rs.
-        assert!(gps.sec.abs() < 1e-9, "raw calendar sec should be 0");
     }
 
     /// Two-digit year interpretation: ≥80 → 19xx, <80 → 20xx (RINEX 2 rule).

@@ -16,13 +16,8 @@ impl MyApp {
         std::thread::spawn(move || {
             let result = crate::gps_sim::rinex::load(&path.to_string_lossy())
                 .map(|nav| {
-                    let beidou = nav.beidou.iter().flatten().any(|e| e.valid);
                     let galileo = nav.galileo.iter().flatten().any(|e| e.valid);
-                    crate::app::RinexSelection {
-                        path,
-                        beidou,
-                        galileo,
-                    }
+                    crate::app::RinexSelection { path, galileo }
                 })
                 .map_err(|error| format!("Could not analyze RINEX file: {error}"));
             if tx.send(result).is_err() {
@@ -31,14 +26,8 @@ impl MyApp {
         });
     }
 
-    pub(crate) fn apply_rinex_selection(
-        &mut self,
-        path: std::path::PathBuf,
-        beidou: bool,
-        galileo: bool,
-    ) {
+    pub(crate) fn apply_rinex_selection(&mut self, path: std::path::PathBuf, galileo: bool) {
         self.sim_rinex_path = Some(path);
-        self.sim_use_beidou = beidou;
         self.sim_use_galileo = galileo;
         self.sim_rinex_constellations_initialized = true;
     }
@@ -104,6 +93,7 @@ impl MyApp {
             },
             time_override: self.sim_time_override,
             ionospheric_disable: self.sim_ionospheric_disable,
+            tropospheric_delay: self.sim_tropospheric_delay,
             fixed_gain: self.sim_fixed_gain_enable.then_some(self.sim_fixed_gain),
             center_frequency: self.sim_center_freq,
             baseband_filter: self
@@ -128,7 +118,6 @@ impl MyApp {
             iq_file_path: self.sim_iq_file_path.clone(),
             udp_addr: self.sim_udp_addr.clone(),
             tcp_port: self.sim_tcp_port,
-            use_beidou: self.sim_use_beidou,
             use_galileo: self.sim_use_galileo,
         };
         let state = std::sync::Arc::clone(&self.sim_state);
@@ -183,6 +172,7 @@ impl MyApp {
             },
             time_override: self.sim_time_override,
             ionospheric_disable: self.sim_ionospheric_disable,
+            tropospheric_delay: self.sim_tropospheric_delay,
             fixed_gain: self.sim_fixed_gain_enable.then_some(self.sim_fixed_gain),
             center_frequency: self.sim_center_freq,
             baseband_filter: self
@@ -207,7 +197,6 @@ impl MyApp {
             iq_file_path: self.sim_iq_file_path.clone(),
             udp_addr: self.sim_udp_addr.clone(),
             tcp_port: self.sim_tcp_port,
-            use_beidou: self.sim_use_beidou,
             use_galileo: self.sim_use_galileo,
         };
 
@@ -272,6 +261,7 @@ impl MyApp {
             },
             time_override: self.sim_time_override,
             ionospheric_disable: self.sim_ionospheric_disable,
+            tropospheric_delay: self.sim_tropospheric_delay,
             fixed_gain: self.sim_fixed_gain_enable.then_some(self.sim_fixed_gain),
             center_frequency: self.sim_center_freq,
             baseband_filter: self
@@ -296,7 +286,6 @@ impl MyApp {
             iq_file_path: self.sim_iq_file_path.clone(),
             udp_addr: self.sim_udp_addr.clone(),
             tcp_port: self.sim_tcp_port,
-            use_beidou: self.sim_use_beidou,
             use_galileo: self.sim_use_galileo,
         };
 

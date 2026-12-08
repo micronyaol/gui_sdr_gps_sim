@@ -426,37 +426,6 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
         && app.sim_interactive_lat.trim().parse::<f64>().is_ok();
     let lon_ok = !app.sim_interactive_lon.trim().is_empty()
         && app.sim_interactive_lon.trim().parse::<f64>().is_ok();
-    let ready = app.sim_rinex_path.is_some()
-        && app.sim_rinex_analysis.is_none()
-        && lat_ok
-        && lon_ok
-        && !running;
-
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(ready, |ui| {
-            if ui
-                .button(egui::RichText::new("  ▶  Start Interactive  ").size(15.0))
-                .on_hover_text(
-                    "Start the interactive GPS simulation. \
-                     Use the buttons above or keyboard to steer the receiver.",
-                )
-                .clicked()
-            {
-                app.start_interactive_simulation();
-            }
-        });
-
-        if running
-            && ui
-                .button(egui::RichText::new("  ■  Stop  ").size(15.0))
-                .on_hover_text("Stop the interactive simulation and release the HackRF device.")
-                .clicked()
-        {
-            app.sim_interactive_stop_flag
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-    });
-
     if !lat_ok || !lon_ok {
         ui.label(
             egui::RichText::new("Enter a valid latitude and longitude to enable start.")

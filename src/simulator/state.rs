@@ -32,9 +32,7 @@ pub struct SimSatInfo {
 pub struct SimSettings {
     /// Output sink selector.
     pub output_type: SimOutputType,
-    /// When `true`, `BeiDou` B1C signals are included in the simulation.
     /// Defaults to `false` (GPS only).
-    pub use_beidou: bool,
     /// When `true`, Galileo E1-B signals are included in the simulation.
     /// Defaults to `false` (GPS only).
     pub use_galileo: bool,
@@ -59,6 +57,8 @@ pub struct SimSettings {
     /// When `true`, disable the ionospheric delay model (useful for spacecraft
     /// scenarios above the ionosphere).
     pub ionospheric_disable: bool,
+    /// When `true`, add the Saastamoinen tropospheric delay.
+    pub tropospheric_delay: bool,
     /// When `Some`, disable path-loss calculations and hold all satellite
     /// signals at this constant gain level.
     pub fixed_gain: Option<f64>,

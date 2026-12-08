@@ -126,7 +126,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     if let Some(rx) = &app.sim_rinex_analysis {
         match rx.try_recv() {
             Ok(Ok(selection)) => {
-                app.apply_rinex_selection(selection.path, selection.beidou, selection.galileo);
+                app.apply_rinex_selection(selection.path, selection.galileo);
                 app.sim_rinex_analysis = None;
             }
             Ok(Err(error)) => {

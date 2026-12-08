@@ -31,13 +31,15 @@
 //! # Feature flags
 //! *(none yet — all features are compiled unconditionally)*
 
-pub mod beidou;
+pub mod cboc;
 pub mod codegen;
 pub mod coords;
 pub mod error;
 pub mod fifo;
 pub mod galileo;
+mod galileo_codes;
 pub mod hackrf;
+pub mod inav;
 pub mod ionosphere;
 pub mod navmsg;
 pub mod orbit;
@@ -105,8 +107,7 @@ impl SdrOutput {
     /// Highest IQ sample rate this sink can accept, or `None` if unconstrained.
     ///
     /// Only physical SDRs impose a ceiling.  File, network, and null sinks are
-    /// limited by nothing but CPU, so `BeiDou` B1C can be generated above its
-    /// 20.46 MSPS Nyquist rate when the target is one of those.
+    /// limited by nothing but CPU.
     pub fn max_sample_rate(&self) -> Option<f64> {
         match self {
             Self::HackRf { .. } => Some(types::consts::HACKRF_MAX_SAMPLE_RATE),

@@ -4,7 +4,7 @@ This project is a **work in progress**. It has not been thoroughly tested across
 
 # GUI SDR GPS Simulator
 
-A cross-platform desktop application for **generating and transmitting realistic GNSS signals** via a HackRF One software-defined radio. It supports **GPS L1 C/A**, **BeiDou B1C**, and **Galileo E1** — all three share the 1575.42 MHz carrier and are combined into a single IQ stream. It includes a full route creation toolset so you can simulate a receiver moving along any path in the world — a city walk, a car journey, a flight — and feed that signal to real GNSS hardware.
+A cross-platform desktop application for **generating and transmitting realistic GNSS signals** via a HackRF One software-defined radio. It supports **GPS L1 C/A** and **Galileo E1** — both share the 1575.42 MHz carrier and are combined into a single IQ stream. It includes a full route creation toolset so you can simulate a receiver moving along any path in the world — a city walk, a car journey, a flight — and feed that signal to real GNSS hardware.
 Based on and inspired by https://github.com/osqzss/gps-sdr-sim.git and https://github.com/Mictronics/multi-sdr-gps-sim.git
 
 Built in Rust using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Runs natively on **Windows, Linux, and macOS**.
@@ -56,7 +56,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 
 | Feature | Description |
 |---|---|
-| **Multi-constellation** | Simultaneous GPS L1 C/A, BeiDou B1C, and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
+| **Multi-constellation** | Simultaneous GPS L1 C/A and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
 | **Dynamic simulation** | Simulate a moving receiver following a pre-recorded route at a configurable speed |
 | **Static simulation** | Hold a fixed geographic position; loop indefinitely for continuous testing |
 | **Interactive simulation** | Steer the receiver position in real time using keyboard controls |
@@ -171,7 +171,7 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the ORS API, set a speed, and click *Generate User Motion File*.
 4. **Select the route** — back on the GPS Simulator page, click the route in the Route Library table.
 5. **Click Start** — the simulation begins. Watch the position marker move along the route on the live map.
-6. **Check your GNSS receiver** — it should start acquiring satellites and reporting a position within 30–60 seconds, depending on the device. Multi-constellation receivers may acquire faster thanks to the additional BeiDou and Galileo signals.
+6. **Check your GNSS receiver** — it should start acquiring satellites and reporting a position within 30–60 seconds, depending on the device. Multi-constellation receivers may acquire faster thanks to the additional Galileo signals.
 
 On map pages, drag the vertical divider to resize the map and controls. The controls scroll independently.
 Use the mouse wheel over a map to zoom, or use its zoom buttons. Selected positions are marked on the map;
@@ -267,14 +267,11 @@ The **Settings** tab applies to all three modes. Settings are remembered across 
 | Setting | Description |
 |---|---|
 | **GPS L1 C/A** | Always enabled. 1023-chip Gold code at 1.023 Mcps, up to 32 satellites (PRN 1–32). |
-| **BeiDou B1C** | Optional. 10 230-chip Weil code at 10.23 Mcps, up to 63 satellites. Requires a RINEX 3 nav file with BeiDou (`C`) records. |
-| **Galileo E1-B** | Optional. 4092-chip LFSR code at 4.092 Mcps, up to 36 satellites. Requires a RINEX 3 nav file with Galileo (`E`) records. |
+| **Galileo E1-B** | Optional. E1-B/E1-C memory codes at 1.023 Mcps with the full CBOC(6,1,1/11) waveform and an I/NAV message (almanac, GST-UTC, GGTO, ionosphere), up to 36 satellites. Requires a RINEX 3 nav file with Galileo (`E`) records. |
 
 Selecting or downloading a RINEX file automatically enables the optional constellations with ephemeris data in that file. You can change those selections afterwards; they are remembered until another file is selected.
 
-All three signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. The sample rate must exceed 8.184 MSPS for Galileo and 20.46 MSPS for BeiDou to avoid aliasing; the HackRF limit is 20 MSPS.
-
-> **Note:** BeiDou and Galileo use GPS LNAV-style placeholder messages, not their native navigation formats. Compatible receiver acquisition or a position fix is not guaranteed.
+Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. Galileo defaults to 15 MSPS, which carries the full CBOC waveform; below 14.322 MSPS the BOC(6,1) component is dropped (a warning is logged). The HackRF limit is 20 MSPS. A tropospheric delay (Saastamoinen) can be toggled in Settings next to the ionospheric option.
 
 #### Signal modelling
 
@@ -510,7 +507,7 @@ python gnuradio/gps_l1_analyzer.py
 |---|---|
 | Encoding | Signed 8-bit integers (`i8`), interleaved `[I0, Q0, I1, Q1, …]` |
 | Sample rate | 3 000 000 sps |
-| Centre frequency | 1 575 420 000 Hz — GPS L1 C/A, BeiDou B1C, and Galileo E1 share this carrier |
+| Centre frequency | 1 575 420 000 Hz — GPS L1 C/A and Galileo E1 share this carrier |
 | UDP packet size | 32 768 bytes = 16 384 complex samples |
 | TCP | Continuous byte stream, no framing |
 | GNU Radio block | `interleaved_char_to_complex(scale=1/128)` → complex float ±1.0 |
@@ -558,13 +555,12 @@ gui_sdr_gps_sim/
 │   │   ├── mod.rs           Public simulator API
 │   │   ├── state.rs         SimSettings, SimState, SimStatus, SimOutputType
 │   │   └── worker.rs        Background simulation thread entry-points
-│   ├── gps_sim/             GNSS baseband signal engine (GPS / BeiDou / Galileo)
+│   ├── gps_sim/             GNSS baseband signal engine (GPS / Galileo)
 │   │   ├── orbit            Satellite orbit propagation (Kepler + perturbations)
 │   │   ├── ionosphere       Klobuchar ionospheric delay model
-│   │   ├── troposphere      Hopfield tropospheric delay model
+│   │   ├── troposphere      Saastamoinen tropospheric delay model
 │   │   ├── codegen          GPS C/A Gold code generation (PRN 1–32)
-│   │   ├── beidou           BeiDou B1C Weil code generation (PRN 1–63)
-│   │   ├── galileo          Galileo E1-B/C LFSR code generation (PRN 1–36)
+│   │   ├── galileo          Galileo E1-B/C memory codes (PRN 1–36); `cboc`/`inav` hold the CBOC tables and I/NAV encoder
 │   │   ├── navmsg           GPS navigation message generation
 │   │   ├── channel          Per-satellite code phase, Doppler and nav frame
 │   │   ├── coords           WGS-84 / ECEF / local-tangent conversions

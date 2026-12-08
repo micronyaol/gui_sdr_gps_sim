@@ -456,3 +456,126 @@ fn survives_a_frame_boundary() {
         db(main / side),
     );
 }
+
+// ── Galileo E1 CBOC ──────────────────────────────────────────────────────────
+
+/// Build a RINEX 3 Galileo-only navigation file: `n_sv` idealised MEO orbits in
+/// three planes, flagged as I/NAV E1-B records (data source 513).
+fn synth_galileo_rinex(n_sv: usize) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "     3.04           N: GNSS NAV DATA    E: GALILEO          RINEX VERSION / TYPE\n",
+    );
+    out.push_str("                                                            END OF HEADER\n");
+
+    let a = 29_600_000.0_f64;
+    let sqrta = a.sqrt();
+    let inc0 = 56.0_f64.to_radians();
+    let line = |out: &mut String, values: [f64; 4]| {
+        out.push_str("    ");
+        for v in values {
+            out.push_str(&d19(v));
+        }
+        out.push('\n');
+    };
+    for i in 0..n_sv {
+        let plane = i % 3;
+        let slot = i / 3;
+        let per_plane = n_sv.div_ceil(3).max(1);
+        let omg0 = 2.0 * PI * plane as f64 / 3.0;
+        let m0 = 2.0 * PI * slot as f64 / per_plane as f64 + PI * plane as f64 / 3.0;
+        writeln!(
+            out,
+            "E{:02} 2026 05 31 00 00 00{}{}{}",
+            i + 1,
+            d19(0.0),
+            d19(0.0),
+            d19(0.0)
+        )
+        .expect("writing to a String cannot fail");
+        line(&mut out, [0.0, 0.0, 0.0, m0]);
+        line(&mut out, [0.0, 0.0, 0.0, sqrta]);
+        line(&mut out, [TOE_SEC, 0.0, omg0, 0.0]);
+        line(&mut out, [inc0, 0.0, 0.0, -5.0e-9]);
+        line(&mut out, [0.0, 513.0, f64::from(TOE_WEEK), 0.0]); // data source, week
+        line(&mut out, [3.12, 0.0, 0.0, 0.0]); // SISA, health, BGDs
+        line(&mut out, [0.0, 0.0, 0.0, 0.0]);
+    }
+    out
+}
+
+/// Capture `secs` seconds of Galileo-only E1 at `sample_rate`.
+fn generate_galileo_capture(secs: u32, sample_rate: f64) -> IqCapture {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let rinex_path = dir.path().join("synth.rnx");
+    let iq_path = dir.path().join("out.iq");
+    std::fs::write(&rinex_path, synth_galileo_rinex(24)).expect("write synthetic RINEX");
+
+    Simulator::builder()
+        .rinex(rinex_path.to_string_lossy().as_ref())
+        .location(amsterdam())
+        .start_time(StartTime::Gps(GpsTime {
+            week: TOE_WEEK,
+            sec: TOE_SEC,
+        }))
+        .use_galileo(true)
+        .hackrf_sample_rate(sample_rate)
+        .duration_secs(secs)
+        .output(SdrOutput::IqFile {
+            path: iq_path.to_string_lossy().into_owned(),
+        })
+        .build()
+        .expect("synthetic Galileo RINEX should parse and build a Simulator")
+        .run()
+        .expect("simulation to an IQ file should succeed");
+    IqCapture::load(&iq_path)
+}
+
+/// Share of the non-DC power that lies in `[lo, hi)` Hz (absolute offset).
+fn band_fraction(spectrum: &[f64], sample_rate: f64, lo: f64, hi: f64) -> f64 {
+    let n = spectrum.len();
+    let bin_hz = sample_rate / n as f64;
+    let (mut band, mut total) = (0.0, 0.0);
+    for (k, p) in spectrum.iter().enumerate() {
+        let f = if k <= n / 2 {
+            k as f64 * bin_hz
+        } else {
+            (k as f64 - n as f64) * bin_hz
+        }
+        .abs();
+        if f >= 50_000.0 {
+            total += p;
+            if f >= lo && f < hi {
+                band += p;
+            }
+        }
+    }
+    band / total
+}
+
+/// CBOC(6,1,1/11) puts 1/11 of the E1 power on a BOC(6,1) sub-carrier, which
+/// shows up as lobes around ±6.1 MHz. At 15 MSPS (above the 14.322 MSPS the
+/// term needs) those lobes must carry a few percent of the power; at 14 MSPS the
+/// simulator drops the term and the same band is nearly empty. Bands exclude DC.
+#[test]
+fn galileo_cboc_has_boc61_lobes_only_at_high_sample_rate() {
+    let band = (5.0e6, 7.0e6);
+
+    let full = generate_galileo_capture(1, 15_000_000.0);
+    let full_frac = band_fraction(&full.spectrum(8192, 64), 15_000_000.0, band.0, band.1);
+
+    let reduced = generate_galileo_capture(1, 14_000_000.0);
+    let reduced_frac = band_fraction(&reduced.spectrum(8192, 64), 14_000_000.0, band.0, band.1);
+
+    assert!(
+        (0.01..0.15).contains(&full_frac),
+        "BOC(6,1) lobes should carry a few percent of the power, got {:.2} %",
+        full_frac * 100.0
+    );
+    assert!(
+        reduced_frac < full_frac / 3.0,
+        "BOC(6,1) must vanish below 14.322 MSPS: {:.2} % at 14 MSPS vs {:.2} % at 15 MSPS",
+        reduced_frac * 100.0,
+        full_frac * 100.0
+    );
+}

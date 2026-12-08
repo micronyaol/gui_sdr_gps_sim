@@ -26,14 +26,17 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use super::cboc::CbocTables;
 use super::channel::Channel;
 use super::coords::llh_to_ecef;
 use super::fifo::IqFifo;
+use super::inav::InavContext;
+use super::orbit::RangeEnv;
 use super::rinex::NavData;
 use super::signal::{COS_TABLE, SIN_TABLE, ant_pattern_linear};
 use super::types::{
     Constellation, Ephemeris, GpsTime, Location, StartTime,
-    consts::{HACKRF_BUF_BYTES, MAX_CHANNELS, STEP_SECS},
+    consts::{GAL_E1_AMP, GAL_REF_RANGE, HACKRF_BUF_BYTES, MAX_CHANNELS, STEP_SECS},
 };
 use super::{SdrOutput, SimError};
 
@@ -225,6 +228,7 @@ pub struct SimulatorBuilder {
     external_stop: Option<Arc<AtomicBool>>,
     external_istate: Option<Arc<Mutex<InteractiveState>>>,
     ionospheric_disable: bool,
+    tropospheric_delay: bool,
     time_override: bool,
     fixed_gain: Option<f64>,
     leap: Option<(i32, i32, i32)>,
@@ -232,8 +236,6 @@ pub struct SimulatorBuilder {
     hackrf_center_freq: Option<u64>,
     hackrf_baseband_filter: Option<u32>,
     external_pause: Option<Arc<AtomicBool>>,
-    /// Enable `BeiDou` B1C signal simulation (adds SVs to the output buffer).
-    use_beidou: bool,
     /// Enable Galileo E1-B signal simulation (adds SVs to the output buffer).
     use_galileo: bool,
 }
@@ -256,6 +258,7 @@ impl Default for SimulatorBuilder {
             external_stop: None,
             external_istate: None,
             ionospheric_disable: false,
+            tropospheric_delay: true,
             time_override: false,
             fixed_gain: None,
             leap: None,
@@ -263,7 +266,6 @@ impl Default for SimulatorBuilder {
             hackrf_center_freq: None,
             hackrf_baseband_filter: None,
             external_pause: None,
-            use_beidou: false,
             use_galileo: false,
         }
     }
@@ -405,6 +407,14 @@ impl SimulatorBuilder {
         self
     }
 
+    /// Enable or disable the Saastamoinen tropospheric delay (default: enabled).
+    ///
+    /// When alse, the tropospheric delay is set to zero.
+    pub fn tropospheric_delay(mut self, yes: bool) -> Self {
+        self.tropospheric_delay = yes;
+        self
+    }
+
     /// Shift all ephemeris TOC/TOE values to match the scenario start time.
     ///
     /// When `true`, allows any RINEX file to be used at an arbitrary time.
@@ -459,16 +469,6 @@ impl SimulatorBuilder {
     /// Set the flag back to `false` to resume normal playback.
     pub fn with_pause(mut self, pause: Arc<AtomicBool>) -> Self {
         self.external_pause = Some(pause);
-        self
-    }
-
-    /// Enable `BeiDou` B1C signal generation.
-    ///
-    /// When `true`, visible `BeiDou` SVs from the loaded RINEX file are added to
-    /// the IQ output alongside GPS L1 C/A.  `BeiDou` B1C shares the 1575.42 MHz
-    /// carrier so both signals appear in the same output buffer.
-    pub fn use_beidou(mut self, yes: bool) -> Self {
-        self.use_beidou = yes;
         self
     }
 
@@ -530,6 +530,7 @@ impl SimulatorBuilder {
                 .unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
             external_istate: self.external_istate,
             ionospheric_disable: self.ionospheric_disable,
+            tropospheric_delay: self.tropospheric_delay,
             time_override: self.time_override,
             fixed_gain: self.fixed_gain,
             leap: self.leap,
@@ -537,7 +538,6 @@ impl SimulatorBuilder {
             hackrf_center_freq: self.hackrf_center_freq,
             hackrf_baseband_filter: self.hackrf_baseband_filter,
             pause: self.external_pause,
-            use_beidou: self.use_beidou,
             use_galileo: self.use_galileo,
         })
     }
@@ -545,7 +545,7 @@ impl SimulatorBuilder {
 
 // ── Simulator ─────────────────────────────────────────────────────────────────
 
-/// Configured GNSS signal simulator (GPS L1 C/A + optional `BeiDou` B1C / Galileo E1).
+/// Configured GNSS signal simulator (GPS L1 C/A + optional Galileo E1).
 ///
 /// Obtain via [`Simulator::builder`] → [`SimulatorBuilder::build`].
 pub struct Simulator {
@@ -565,6 +565,7 @@ pub struct Simulator {
     stop: Arc<AtomicBool>,
     external_istate: Option<Arc<Mutex<InteractiveState>>>,
     ionospheric_disable: bool,
+    tropospheric_delay: bool,
     time_override: bool,
     fixed_gain: Option<f64>,
     leap: Option<(i32, i32, i32)>,
@@ -572,8 +573,6 @@ pub struct Simulator {
     hackrf_center_freq: Option<u64>,
     hackrf_baseband_filter: Option<u32>,
     pause: Option<Arc<AtomicBool>>,
-    /// Whether to include `BeiDou` B1C signals in the output.
-    use_beidou: bool,
     /// Whether to include Galileo E1-B signals in the output.
     use_galileo: bool,
 }
@@ -583,18 +582,14 @@ pub struct Simulator {
 /// | Constellation | Chip rate | Nyquist | Preferred | On `HackRF`/Pluto |
 /// |---|---|---|---|---|
 /// | GPS L1 C/A | 1.023 Mcps | 2.05 MSPS | **3 MSPS** (2.93 samps/chip) | 3 MSPS |
-/// | Galileo E1-B | 4.092 Mcps | 8.18 MSPS | **10 MSPS** (2.44 samps/chip) | 10 MSPS |
-/// | `BeiDou` B1C | 10.23 Mcps | 20.46 MSPS | **25 MSPS** (2.44 samps/chip) | 20 MSPS (clamped) |
+/// | Galileo E1 CBOC(6,1,1/11) | 1.023 Mcps | 4.09 MSPS | **15 MSPS** (14.7 samps/chip) | 15 MSPS |
 ///
 /// `widest` must be the highest-chip-rate constellation that is enabled, since
 /// all active constellations share one output buffer.
 ///
 /// The preferred rate is clamped to [`SdrOutput::max_sample_rate`] when the sink
-/// is a physical SDR.  File, UDP, TCP, and null sinks have no ceiling, so B1C is
-/// generated above Nyquist there rather than aliased — that is what makes an IQ
-/// recording usable by an external receiver.  Clamping below Nyquist is logged
-/// as a warning rather than rejected, because a slightly-aliased B1C signal on a
-/// `HackRF` is still the best that hardware can do.
+/// is a physical SDR.  File, UDP, TCP, and null sinks have no ceiling.  Clamping below Nyquist is
+/// logged as a warning rather than rejected.
 ///
 /// `override_hz` (from [`SimulatorBuilder::hackrf_sample_rate`]) always wins.
 fn select_sample_rate(override_hz: Option<f64>, widest: Constellation, output: &SdrOutput) -> f64 {
@@ -649,9 +644,7 @@ impl Simulator {
     /// The output buffer is shared by all active constellations, so the sample
     /// rate has to satisfy the most demanding one.
     fn widest_constellation(&self) -> Constellation {
-        if self.use_beidou {
-            Constellation::BeiDou
-        } else if self.use_galileo {
+        if self.use_galileo {
             Constellation::Galileo
         } else {
             Constellation::Gps
@@ -761,7 +754,6 @@ impl Simulator {
         // Collapse the per-epoch sets into the single set a receiver would hold
         // at g0 — each satellite contributing its own most recent ephemeris.
         self.nav.gps = vec![merge_eph_sets(&self.nav.gps, g0)];
-        self.nav.beidou = vec![merge_eph_sets(&self.nav.beidou, g0)];
         self.nav.galileo = vec![merge_eph_sets(&self.nav.galileo, g0)];
         self.nav.count = 1;
         let ieph = 0usize;
@@ -799,14 +791,6 @@ impl Simulator {
         // Apply time override: shift all ephemeris TOC/TOE to the start time.
         if self.time_override {
             for eph_set in &mut self.nav.gps {
-                for eph in eph_set.iter_mut() {
-                    if eph.valid {
-                        eph.toc = g0;
-                        eph.toe = g0;
-                    }
-                }
-            }
-            for eph_set in &mut self.nav.beidou {
                 for eph in eph_set.iter_mut() {
                     if eph.valid {
                         eph.toc = g0;
@@ -917,8 +901,8 @@ impl Simulator {
         let waypoints = self.waypoints;
         let blocked_prns = self.blocked_prns;
         let fixed_gain = self.fixed_gain;
-        let use_beidou = self.use_beidou;
         let use_galileo = self.use_galileo;
+        let tropo = self.tropospheric_delay;
         let emit: Arc<dyn Fn(SimEvent) + Send + Sync> = if let Some(f) = self.on_event {
             Arc::new(f)
         } else {
@@ -946,8 +930,8 @@ impl Simulator {
                     &*emit,
                     log_file,
                     fixed_gain,
-                    use_beidou,
                     use_galileo,
+                    tropo,
                     sample_rate,
                     false,
                 );
@@ -1031,8 +1015,8 @@ impl Simulator {
         let duration = self.duration;
         let elev_mask = self.elev_mask;
         let fixed_gain = self.fixed_gain;
-        let use_beidou = self.use_beidou;
         let use_galileo = self.use_galileo;
+        let tropo = self.tropospheric_delay;
         let gps_thread = std::thread::Builder::new()
             .name("gps-gen".into())
             .spawn(move || {
@@ -1052,8 +1036,8 @@ impl Simulator {
                     &*emit2,
                     log_file,
                     fixed_gain,
-                    use_beidou,
                     use_galileo,
+                    tropo,
                     sample_rate,
                     false,
                 );
@@ -1105,8 +1089,8 @@ impl Simulator {
         let duration = self.duration;
         let elev_mask = self.elev_mask;
         let fixed_gain = self.fixed_gain;
-        let use_beidou = self.use_beidou;
         let use_galileo = self.use_galileo;
+        let tropo = self.tropospheric_delay;
         let gps_thread = std::thread::Builder::new()
             .name("gps-gen".into())
             .spawn(move || {
@@ -1126,8 +1110,8 @@ impl Simulator {
                     &*emit2,
                     log_file,
                     fixed_gain,
-                    use_beidou,
                     use_galileo,
+                    tropo,
                     sample_rate,
                     false,
                 );
@@ -1204,8 +1188,8 @@ impl Simulator {
         let duration = self.duration;
         let elev_mask = self.elev_mask;
         let fixed_gain = self.fixed_gain;
-        let use_beidou = self.use_beidou;
         let use_galileo = self.use_galileo;
+        let tropo = self.tropospheric_delay;
 
         let gps_thread = std::thread::Builder::new()
             .name("gps-gen".into())
@@ -1226,8 +1210,8 @@ impl Simulator {
                     &*emit2,
                     log_file,
                     fixed_gain,
-                    use_beidou,
                     use_galileo,
+                    tropo,
                     sample_rate,
                     true,
                 );
@@ -1298,8 +1282,8 @@ impl Simulator {
         let duration = self.duration;
         let elev_mask = self.elev_mask;
         let fixed_gain = self.fixed_gain;
-        let use_beidou = self.use_beidou;
         let use_galileo = self.use_galileo;
+        let tropo = self.tropospheric_delay;
 
         let gps_thread = std::thread::Builder::new()
             .name("gps-gen".into())
@@ -1320,8 +1304,8 @@ impl Simulator {
                     &*emit2,
                     log_file,
                     fixed_gain,
-                    use_beidou,
                     use_galileo,
+                    tropo,
                     sample_rate,
                     false,
                 );
@@ -1367,8 +1351,8 @@ impl Simulator {
 /// - `emit`:          Event callback.
 /// - `log_file`:      Optional CSV position log file.
 /// - `fixed_gain`:    When `Some(v)`, override per-satellite gain with constant `v` (disables antenna pattern / path loss).
-/// - `use_beidou`:    When `true`, include `BeiDou` B1C channels.
 /// - `use_galileo`:   When `true`, include Galileo E1-B channels.
+/// - `tropo`:         When `true`, add the Saastamoinen tropospheric delay to every pseudorange.
 #[expect(
     clippy::too_many_arguments,
     reason = "core IQ generation loop; all parameters required"
@@ -1397,13 +1381,13 @@ fn generate_iq(
     emit: &dyn Fn(SimEvent),
     mut log_file: Option<BufWriter<std::fs::File>>,
     fixed_gain: Option<f64>,
-    use_beidou: bool,
     use_galileo: bool,
+    tropo: bool,
     sample_rate: f64,
     pace: bool,
 ) {
-    // Derive timing constants from the runtime sample rate so that GPS (3 MSPS),
-    // Galileo (10 MSPS), and BeiDou (20 MSPS) all advance their codes correctly.
+    // Derive timing constants from the runtime sample rate so that GPS (3 MSPS)
+    // and Galileo (15 MSPS) both advance their codes correctly.
     let dt = 1.0 / sample_rate;
     let samples_per_step = (STEP_SECS * sample_rate) as usize;
     let bytes_per_step = (STEP_SECS * sample_rate * 2.0) as u64;
@@ -1415,8 +1399,26 @@ fn generate_iq(
         waypoints.len()
     };
     let gps_eph_set = nav.gps.get(ieph).map(|s| s.as_slice()).unwrap_or(&[]);
-    let bds_eph_set = nav.beidou.get(ieph).map(|s| s.as_slice()).unwrap_or(&[]);
     let gal_eph_set = nav.galileo.get(ieph).map(|s| s.as_slice()).unwrap_or(&[]);
+    let env = RangeEnv {
+        tropo,
+        gal_utc: nav.gal_utc,
+    };
+    // Almanac and GST-UTC/GGTO broadcast by every Galileo channel, and the CBOC
+    // sub-carrier tables, both built once per run.
+    let galnav = use_galileo.then(|| {
+        Arc::new(InavContext::new(
+            gal_eph_set,
+            grx,
+            nav.gal_utc,
+            nav.iono.dtls,
+        ))
+    });
+    let cboc = if use_galileo {
+        CbocTables::new(sample_rate)
+    } else {
+        CbocTables::with_beta(1.0, 0.0)
+    };
 
     // Starting ECEF position: first waypoint, interactive start, or fixed location.
     let rx_ecef0 = waypoints.first().copied().unwrap_or(rx_ecef);
@@ -1431,32 +1433,42 @@ fn generate_iq(
         .filter(|prn| !blocked_prns.contains(prn))
         .filter_map(|prn| {
             let eph = gps_eph_set.get(prn as usize - 1)?;
-            Channel::new(Constellation::Gps, prn, eph, &nav.iono, grx, rx_ecef0)
+            Channel::new_with(
+                Constellation::Gps,
+                prn,
+                eph,
+                &nav.iono,
+                &env,
+                None,
+                grx,
+                rx_ecef0,
+            )
         })
         .filter(|ch| ch.azel[1] >= elev_mask)
         .collect();
 
-    // BeiDou B1C channels (optional).
-    if use_beidou {
-        let bds_channels = (1u8..=63)
-            .filter(|&prn| bds_eph_set.get(prn as usize - 1).is_some_and(|e| e.valid))
-            .filter(|prn| !blocked_prns.contains(prn))
-            .filter_map(|prn| {
-                let eph = bds_eph_set.get(prn as usize - 1)?;
-                Channel::new(Constellation::BeiDou, prn, eph, &nav.iono, grx, rx_ecef0)
-            })
-            .filter(|ch| ch.azel[1] >= elev_mask);
-        channels.extend(bds_channels);
-    }
-
     // Galileo E1-B channels (optional).
     if use_galileo {
         let gal_channels = (1u8..=36)
-            .filter(|&prn| gal_eph_set.get(prn as usize - 1).is_some_and(|e| e.valid))
+            // Skip satellites whose E1-B health bits flag the signal as unusable.
+            .filter(|&prn| {
+                gal_eph_set
+                    .get(prn as usize - 1)
+                    .is_some_and(|e| e.valid && (e.svh >> 1) & 0x3 == 0)
+            })
             .filter(|prn| !blocked_prns.contains(prn))
             .filter_map(|prn| {
                 let eph = gal_eph_set.get(prn as usize - 1)?;
-                Channel::new(Constellation::Galileo, prn, eph, &nav.iono, grx, rx_ecef0)
+                Channel::new_with(
+                    Constellation::Galileo,
+                    prn,
+                    eph,
+                    &nav.iono,
+                    &env,
+                    galnav.clone(),
+                    grx,
+                    rx_ecef0,
+                )
             })
             .filter(|ch| ch.azel[1] >= elev_mask);
         channels.extend(gal_channels);
@@ -1537,11 +1549,11 @@ fn generate_iq(
         for ch in &mut channels {
             let eph_slice = match ch.constellation {
                 Constellation::Gps => gps_eph_set,
-                Constellation::BeiDou => bds_eph_set,
                 Constellation::Galileo => gal_eph_set,
             };
             if let Some(eph) = eph_slice.get(ch.prn as usize - 1) {
-                if let Some(rho) = super::orbit::compute_range(eph, &nav.iono, grx, pos) {
+                if let Some(rho) = super::orbit::compute_range_with(eph, &nav.iono, &env, grx, pos)
+                {
                     ch.resync(&rho, grx);
                     ch.azel = rho.azel;
                     ch.d = rho.d;
@@ -1562,8 +1574,17 @@ fn generate_iq(
         let gains: Vec<f64> = channels
             .iter()
             .map(|ch| {
+                let is_gal = ch.constellation == Constellation::Galileo;
+                // Galileo follows the C reference's convention: amplitude 0.8167
+                // with path loss normalised to 23 222 km, the nominal MEO range.
                 if let Some(fg) = fixed_gain {
-                    fg
+                    if is_gal { fg * GAL_E1_AMP } else { fg }
+                } else if is_gal {
+                    let path_loss = GAL_REF_RANGE / ch.d;
+                    let el_deg = ch.azel[1].to_degrees();
+                    let boresight_idx = ((90.0 - el_deg) / 5.0) as usize;
+                    let ant_g = ant.get(boresight_idx.min(36)).copied().unwrap_or(1.0);
+                    path_loss * ant_g * GAL_E1_AMP
                 } else {
                     let path_loss = 20_200_000.0 / ch.d;
                     let el_deg = ch.azel[1].to_degrees();
@@ -1586,11 +1607,11 @@ fn generate_iq(
             for (ch, &gain) in channels.iter_mut().zip(gains.iter()) {
                 // Look up carrier phase.
                 let itable = (ch.carr_phase * 512.0) as usize & 511;
-                let iq_sign = ch.data_bit * ch.code_ca;
+                let iq_sign = ch.amplitude(&cboc);
                 // Multiply table value (int) by floating-point gain, matching the C
                 // reference: ip = dataBit * codeCA * cosTable[i] * gain[i]
-                i_acc += (iq_sign as f64 * cos_tab[itable] as f64 * gain) as i32;
-                q_acc += (iq_sign as f64 * sin_tab[itable] as f64 * gain) as i32;
+                i_acc += (iq_sign * cos_tab[itable] as f64 * gain) as i32;
+                q_acc += (iq_sign * sin_tab[itable] as f64 * gain) as i32;
 
                 // ── Advance code phase ────────────────────────────────────────
                 ch.code_phase += ch.f_code * dt;
@@ -1598,7 +1619,7 @@ fn generate_iq(
                 if ch.code_phase >= code_len_f {
                     ch.code_phase -= code_len_f;
                     ch.icode += 1;
-                    if ch.icode >= 20 {
+                    if ch.icode >= ch.codes_per_bit {
                         // Start of a new navigation bit.
                         ch.icode = 0;
                         ch.advance_nav_bit();
@@ -1620,9 +1641,9 @@ fn generate_iq(
             }
 
             // ── Quantise to 8-bit signed and write interleaved I/Q ────────────
-            // Right-shift by 4 to bring the summed value into the ±128 range.
-            buf[buf_pos] = (i_acc >> 4) as i8;
-            buf[buf_pos + 1] = (q_acc >> 4) as i8;
+            // Right-shift by 4 to bring the summed value into the ±128 range; saturate\r\n            // rather than wrap if a strong scene (many Galileo channels) overshoots.
+            buf[buf_pos] = (i_acc >> 4).clamp(-128, 127) as i8;
+            buf[buf_pos + 1] = (q_acc >> 4).clamp(-128, 127) as i8;
             buf_pos += 2;
 
             if buf_pos >= HACKRF_BUF_BYTES {
@@ -1929,9 +1950,9 @@ mod tests {
         NavData {
             count: sets.len(),
             gps: sets,
-            beidou: Vec::new(),
             galileo: Vec::new(),
             iono: IonoUtc::default(),
+            gal_utc: Default::default(),
         }
     }
 
@@ -2125,11 +2146,7 @@ mod tests {
             },
             SdrOutput::TcpServer { port: 1234 },
         ] {
-            for c in [
-                Constellation::Gps,
-                Constellation::Galileo,
-                Constellation::BeiDou,
-            ] {
+            for c in [Constellation::Gps, Constellation::Galileo] {
                 assert_eq!(
                     select_sample_rate(None, c, &output),
                     c.preferred_sample_rate(),
@@ -2139,39 +2156,33 @@ mod tests {
         }
     }
 
-    /// A file sink must not be capped at the `HackRF`'s 20 MSPS — generating B1C
-    /// above Nyquist is only possible when no hardware is in the path.
+    /// GPS and Galileo are under the `HackRF` ceiling and must pass through.
     #[test]
-    fn beidou_to_file_exceeds_nyquist() {
-        let out = SdrOutput::IqFile {
-            path: "x.iq".into(),
-        };
-        let rate = select_sample_rate(None, Constellation::BeiDou, &out);
-        assert!(
-            rate > Constellation::BeiDou.nyquist_rate(),
-            "B1C to file was {rate} Hz, must exceed {} Hz",
-            Constellation::BeiDou.nyquist_rate(),
-        );
-    }
-
-    /// The `HackRF` ceiling still applies, and B1C is the one signal it clips.
-    #[test]
-    fn hackrf_clamps_beidou_only() {
+    fn hackrf_does_not_clamp_supported_constellations() {
         let hackrf = SdrOutput::HackRf {
             gain_db: 20,
             amp: false,
         };
-        assert_eq!(
-            select_sample_rate(None, Constellation::BeiDou, &hackrf),
-            super::super::types::consts::HACKRF_MAX_SAMPLE_RATE,
-        );
-        // GPS and Galileo are already under the ceiling and must pass through.
         for c in [Constellation::Gps, Constellation::Galileo] {
             assert_eq!(
                 select_sample_rate(None, c, &hackrf),
                 c.preferred_sample_rate(),
             );
         }
+    }
+
+    /// Galileo defaults to 15 MSPS, above the 14.322 MSPS needed to represent
+    /// the BOC(6,1) term of CBOC, and the `HackRF` ceiling leaves that intact.
+    #[test]
+    fn galileo_default_rate_carries_boc61() {
+        use crate::gps_sim::types::consts::GAL_CBOC_MIN_FS;
+        let hackrf = SdrOutput::HackRf {
+            gain_db: 20,
+            amp: false,
+        };
+        let rate = select_sample_rate(None, Constellation::Galileo, &hackrf);
+        assert_eq!(rate, 15_000_000.0);
+        assert!(rate >= GAL_CBOC_MIN_FS);
     }
 
     /// An explicit builder override wins over both preference and hardware cap.
@@ -2182,19 +2193,15 @@ mod tests {
             amp: false,
         };
         assert_eq!(
-            select_sample_rate(Some(2_600_000.0), Constellation::BeiDou, &hackrf),
+            select_sample_rate(Some(2_600_000.0), Constellation::Galileo, &hackrf),
             2_600_000.0,
         );
     }
 
-    /// Every preferred rate except the HackRF-clamped B1C case must clear Nyquist.
+    /// Every preferred rate must clear Nyquist.
     #[test]
     fn preferred_rates_clear_nyquist() {
-        for c in [
-            Constellation::Gps,
-            Constellation::Galileo,
-            Constellation::BeiDou,
-        ] {
+        for c in [Constellation::Gps, Constellation::Galileo] {
             assert!(
                 c.preferred_sample_rate() > c.nyquist_rate(),
                 "{c:?} preferred rate {} is below Nyquist {}",

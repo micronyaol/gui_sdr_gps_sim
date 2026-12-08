@@ -68,6 +68,12 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                  Useful for spacecraft scenarios above the ionosphere.",
             );
 
+            ui.checkbox(&mut app.sim_tropospheric_delay, "Tropospheric delay (Saastamoinen)")
+                .on_hover_text(
+                    "Adds the Saastamoinen tropospheric delay (standard atmosphere, \
+                     70 % humidity) to every pseudorange.",
+                );
+
             ui.horizontal(|ui| {
                 ui.checkbox(&mut app.sim_fixed_gain_enable, "Fixed gain (disable path loss):")
                     .on_hover_text(
@@ -142,8 +148,8 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             section_title(ui, "Constellations");
             ui.label(
                 egui::RichText::new(
-                    "All signals share the 1575.42 MHz carrier and are combined in the same IQ output. \
-                     BeiDou / Galileo require a RINEX 3 multi-GNSS file (e.g. BRDM*.rnx).",
+                    "Both signals share the 1575.42 MHz carrier and are combined in the same IQ output. \
+                     Galileo requires a RINEX 3 multi-GNSS file (e.g. BRDM*.rnx).",
                 )
                 .weak()
                 .small(),
@@ -153,23 +159,12 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                 let mut gps_always = true;
                 ui.add_enabled(false, egui::Checkbox::new(&mut gps_always, "GPS L1 C/A"))
                     .on_hover_text("GPS L1 C/A is always enabled and cannot be disabled.");
-                ui.checkbox(&mut app.sim_use_beidou, "BeiDou B1C  (1575.42 MHz)")
-                    .on_hover_text(
-                        "Include BeiDou B1C signals. Requires BeiDou ephemeris in the RINEX file.",
-                    );
                 ui.checkbox(&mut app.sim_use_galileo, "Galileo E1  (1575.42 MHz)")
                     .on_hover_text(
-                        "Include Galileo E1-B signals. Requires Galileo ephemeris in the RINEX file.",
+                        "Include Galileo E1 (E1-B data + E1-C pilot, BOC(1,1), I/NAV). Requires Galileo ephemeris in the RINEX file.",
                     );
             });
-            if app.sim_use_beidou || app.sim_use_galileo {
-                ui.label(egui::RichText::new(
-                    "BeiDou and Galileo navigation messages are experimental and may not produce a receiver fix.",
-                ).small().color(egui::Color32::YELLOW));
-            }
-            if (app.sim_use_beidou && app.sim_frequency < 20_460_000)
-                || (app.sim_use_galileo && app.sim_frequency < 8_184_000)
-            {
+            if app.sim_use_galileo && app.sim_frequency < 4_092_000 {
                 ui.label(egui::RichText::new(
                     "Sample rate is below Nyquist for an enabled constellation; its signal will alias.",
                 ).small().color(egui::Color32::YELLOW));

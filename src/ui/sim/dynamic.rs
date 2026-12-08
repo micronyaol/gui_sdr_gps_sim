@@ -196,25 +196,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
 
     // ── Control buttons ──────────────────────────────────────────────────────
-    let ready = app.sim_rinex_path.is_some()
-        && app.sim_rinex_analysis.is_none()
-        && app.sim_motion_path.is_some()
-        && !running;
-
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(ready, |ui| {
-            if ui
-                .button(egui::RichText::new("  ▶  Start Simulation  ").size(15.0))
-                .on_hover_text(
-                    "Begin transmitting the GPS route on the HackRF. \
-                     Requires a RINEX nav file and a Motion CSV to be selected.",
-                )
-                .clicked()
-            {
-                app.start_simulation();
-            }
-        });
-
         if running {
             let paused = app.sim_pause_flag.load(Ordering::Relaxed);
             let pause_label = if paused {
@@ -232,14 +214,6 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 .clicked()
             {
                 app.sim_pause_flag.store(!paused, Ordering::Relaxed);
-            }
-
-            if ui
-                .button(egui::RichText::new("  ■  Stop  ").size(15.0))
-                .on_hover_text("Stop the running simulation and release the HackRF device.")
-                .clicked()
-            {
-                app.sim_stop_flag.store(true, Ordering::Relaxed);
             }
         }
     });

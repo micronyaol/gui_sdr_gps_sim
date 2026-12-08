@@ -23,7 +23,6 @@ pub use state::{AppPage, AppStatus, RouteSource, SimTab};
 /// Constellations detected in a selected navigation file.
 pub struct RinexSelection {
     pub(crate) path: PathBuf,
-    pub(crate) beidou: bool,
     pub(crate) galileo: bool,
 }
 
@@ -143,6 +142,9 @@ pub struct MyApp {
     // ── GPS Simulator ─────────────────────────────────────────────────────────
     /// Active tab on the GPS Simulator page.
     pub sim_tab: SimTab,
+    /// Most recently selected simulation mode, used while viewing settings.
+    #[serde(default)]
+    pub sim_last_mode: SimTab,
 
     /// Path to the RINEX navigation file.
     pub sim_rinex_path: Option<PathBuf>,
@@ -187,6 +189,9 @@ pub struct MyApp {
 
     /// Whether to disable ionospheric delay correction.
     pub sim_ionospheric_disable: bool,
+
+    /// Whether to add the Saastamoinen tropospheric delay (on by default).
+    pub sim_tropospheric_delay: bool,
 
     /// Whether to use a fixed gain instead of distance-based path loss.
     pub sim_fixed_gain_enable: bool,
@@ -343,10 +348,6 @@ pub struct MyApp {
     /// TCP server port for TCP output.
     pub sim_tcp_port: u16,
 
-    /// Whether to include `BeiDou` B1C signals in the simulation.
-    /// GPS L1 C/A is always included.
-    pub sim_use_beidou: bool,
-
     /// Whether to include Galileo E1-B signals in the simulation.
     /// GPS L1 C/A is always included.
     pub sim_use_galileo: bool,
@@ -493,6 +494,7 @@ impl Default for MyApp {
             result_rx,
             result_tx,
             sim_tab: SimTab::Dynamic,
+            sim_last_mode: SimTab::Dynamic,
             sim_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
             sim_rinex_format: crate::rinex::RinexFormat::default(),
             sim_rinex_constellations_initialized: false,
@@ -506,6 +508,7 @@ impl Default for MyApp {
             sim_start_time: String::new(),
             sim_time_override: false,
             sim_ionospheric_disable: false,
+            sim_tropospheric_delay: true,
             sim_fixed_gain_enable: false,
             sim_fixed_gain: 1.0,
             sim_center_freq: 1_575_420_000,
@@ -560,7 +563,6 @@ impl Default for MyApp {
             sim_iq_file_path: "output.iq".to_owned(),
             sim_udp_addr: "127.0.0.1:4567".to_owned(),
             sim_tcp_port: 4567,
-            sim_use_beidou: false,
             sim_use_galileo: false,
             sim_static_wp_selected_row: None,
             sim_static_map_tiles: None,
@@ -700,6 +702,7 @@ mod tests {
             sim_start_time: "now".into(),
             sim_time_override: true,
             sim_ionospheric_disable: true,
+            sim_tropospheric_delay: false,
             sim_fixed_gain_enable: true,
             sim_fixed_gain: 2.0,
             sim_center_freq: 1_500_000_000,
@@ -718,7 +721,6 @@ mod tests {
             sim_iq_file_path: "capture.iq".into(),
             sim_udp_addr: "127.0.0.1:1234".into(),
             sim_tcp_port: 4321,
-            sim_use_beidou: true,
             sim_use_galileo: true,
             sim_rinex_constellations_initialized: true,
             ..MyApp::default()
@@ -733,6 +735,7 @@ mod tests {
             "sim_start_time",
             "sim_time_override",
             "sim_ionospheric_disable",
+            "sim_tropospheric_delay",
             "sim_fixed_gain_enable",
             "sim_fixed_gain",
             "sim_center_freq",
@@ -751,7 +754,6 @@ mod tests {
             "sim_iq_file_path",
             "sim_udp_addr",
             "sim_tcp_port",
-            "sim_use_beidou",
             "sim_use_galileo",
             "sim_rinex_constellations_initialized",
         ] {
@@ -767,9 +769,9 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut app = MyApp::default();
         for (systems, expected) in [
-            (&["G01", "C01", "E01"][..], (true, true)),
-            (&["G01", "E01"][..], (false, true)),
-            (&["G01"][..], (false, false)),
+            (&["G01", "C01", "E01"][..], true),
+            (&["G01", "E01"][..], true),
+            (&["G01"][..], false),
         ] {
             let mut data = format!(
                 "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\n",
@@ -777,8 +779,10 @@ mod tests {
             );
             for satellite in systems {
                 data.push_str(&format!("{satellite} 2026 01 01 00 00 00\n"));
-                for _ in 0..7 {
-                    data.push_str("    0\n");
+                for line in 0..7 {
+                    // Orbit line 5 holds the Galileo data-source word (I/NAV).
+                    let source = if line == 4 { 513.0 } else { 0.0 };
+                    data.push_str(&format!("    {:19.12E}{:19.12E}\n", 0.0, source));
                 }
             }
             let path = dir.path().join("navigation.rnx");
@@ -790,15 +794,14 @@ mod tests {
                 .ok_or("missing receiver")?
                 .recv_timeout(std::time::Duration::from_secs(10))?
                 .map_err(std::io::Error::other)?;
-            assert_eq!((result.beidou, result.galileo), expected);
-            app.apply_rinex_selection(result.path, result.beidou, result.galileo);
+            assert_eq!(result.galileo, expected);
+            app.apply_rinex_selection(result.path, result.galileo);
             assert_eq!(app.sim_rinex_path.as_ref(), Some(&path));
         }
-        app.sim_use_beidou = true;
+        app.sim_use_galileo = true;
         let restored: MyApp = serde_json::from_str(&serde_json::to_string(&app)?)?;
         assert!(restored.sim_rinex_constellations_initialized);
-        assert!(restored.sim_use_beidou);
-        assert!(!restored.sim_use_galileo);
+        assert!(restored.sim_use_galileo);
 
         app.analyze_rinex(dir.path().join("missing.rnx"));
         let error = app

@@ -8,18 +8,49 @@
 //! - Current data bit and code chip state
 //!
 //! Multi-constellation support: the spreading code and chip rate vary by
-//! constellation.  GPS uses the 1023-chip C/A code at 1.023 Mcps; `BeiDou` uses
-//! a 10230-chip B1C Weil code at 10.23 Mcps; Galileo uses a 4092-chip E1-B LFSR
-//! code at 4.092 Mcps.  All three share the 1575.42 MHz L1/B1C/E1 carrier.
+//! constellation.  GPS uses the 1023-chip C/A code at 1.023 Mcps; Galileo transmits the 4092-chip
+//! E1-B (data) and E1-C (pilot) memory codes at 1.023 Mcps under BOC(1,1)
+//! modulation, carrying I/NAV symbols at 250 sps.  Both share the
+//! 1575.42 MHz L1/E1 carrier.
 
+use super::cboc::{self, CbocTables};
 use super::codegen;
+use super::galileo::{self, CS25};
+use super::inav::{FRAME_SYMBOLS, InavContext, InavMessage};
 use super::navmsg::{self, WORDS_PER_FRAME};
-use super::orbit::{RangeResult, compute_range};
+use super::orbit::{RangeEnv, RangeResult, compute_range_with};
 use super::types::{
     Constellation, Ephemeris, GpsTime, IonoUtc,
     consts::{CARR_TO_CODE, LAMBDA_L1, SPEED_OF_LIGHT, STEP_SECS},
 };
+use std::sync::Arc;
 
+/// Galileo I/NAV transmit state: the frame being sent and the position in it.
+#[derive(Clone)]
+pub struct GalileoState {
+    /// Encoder for this satellite's navigation words.
+    msg: InavMessage,
+    /// 30 s sub-frame boundary the buffer is built for; the buffer starts one
+    /// second earlier. `None` until the first alignment.
+    frame: Option<GpsTime>,
+    /// Bipolar data symbols of the frame ([`FRAME_SYMBOLS`] of them).
+    symbols: Vec<i8>,
+    /// Index of the current symbol within the frame buffer.
+    pub sym: usize,
+}
+
+impl GalileoState {
+    fn load_frame(&mut self, g0: GpsTime) {
+        if self.frame != Some(g0) || self.symbols.is_empty() {
+            self.frame = Some(g0);
+            self.symbols = self.msg.frame_symbols(g0);
+        }
+    }
+
+    fn symbol(&self) -> i32 {
+        i32::from(self.symbols.get(self.sym).copied().unwrap_or(1))
+    }
+}
 /// Simulation state for one tracked GNSS satellite.
 ///
 /// All phase accumulators are floating-point so that small fractional
@@ -30,17 +61,27 @@ pub struct Channel {
     /// Which constellation this channel belongs to.
     pub constellation: Constellation,
 
-    /// PRN number (1–63 for `BeiDou`; 1–36 for Galileo; 1–32 for GPS).
+    /// PRN number (1–36 for Galileo; 1–32 for GPS).
     /// 0 indicates an inactive channel slot.
     pub prn: u8,
 
-    /// Bipolar ±1 spreading code (1023 chips for GPS, 10230 for `BeiDou`, 4092 for Galileo).
+    /// Bipolar ±1 spreading code (1023 chips for GPS, 4092 for Galileo E1-B).
     pub code: Vec<i8>,
+
+    /// Galileo E1-C pilot code (4092 chips); empty for other constellations.
+    pub code_pilot: Vec<i8>,
+
+    /// Galileo I/NAV state; `None` for GPS.
+    pub galileo: Option<GalileoState>,
+
+    /// Code periods per navigation symbol: 20 for the 50 bps GPS
+    /// message, 1 for Galileo I/NAV (250 sps on a 4 ms code).
+    pub codes_per_bit: usize,
 
     /// Length of the spreading code in chips (== `code.len()`).
     pub code_len: usize,
 
-    /// Chip rate in chips/s (1.023 Mcps / 10.23 Mcps / 4.092 Mcps).
+    /// Chip rate in chips/s (1.023 Mcps for GPS and Galileo).
     pub chip_rate: f64,
 
     /// Carrier Doppler frequency offset (Hz).
@@ -64,7 +105,7 @@ pub struct Channel {
     /// Bit index within the current word (0–29).
     pub ibit: usize,
     /// Code epoch count within the current navigation bit (0–19).
-    /// Each navigation bit spans 20 code periods (20 ms) for all three constellations.
+    /// A GPS bit spans 20 code periods (20 ms); see [`Self::codes_per_bit`].
     pub icode: usize,
 
     /// Current navigation data bit, bipolar ±1.
@@ -76,8 +117,7 @@ pub struct Channel {
     /// Consumed bit-by-bit during IQ generation:
     /// `bit = (dwrd[iword] >> (29 - ibit)) & 1`.
     ///
-    /// For `BeiDou` and Galileo, a GPS LNAV-style message is used as a
-    /// placeholder for simulation purposes.
+    /// Galileo does not use this; it transmits [`Self::galileo`] I/NAV pages.
     pub dwrd: [u32; WORDS_PER_FRAME],
 
     /// GPS time at which the frame in `dwrd` starts — always 30-second aligned.
@@ -116,6 +156,7 @@ impl Channel {
     /// Construct a new channel for a satellite at GPS time `grx`.
     ///
     /// Returns `None` if the satellite is below the horizon at `grx`.
+    #[cfg(test)]
     pub fn new(
         constellation: Constellation,
         prn: u8,
@@ -124,8 +165,37 @@ impl Channel {
         grx: GpsTime,
         rx_ecef: [f64; 3],
     ) -> Option<Self> {
+        Self::new_with(
+            constellation,
+            prn,
+            eph,
+            iono,
+            &RangeEnv::default(),
+            None,
+            grx,
+            rx_ecef,
+        )
+    }
+
+    /// Like [`Self::new`], with the range environment (troposphere switch, GGTO)
+    /// and the constellation-wide I/NAV data (almanac, GST-UTC) a Galileo
+    /// channel broadcasts. `galnav` defaults to an empty context.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors Channel::new plus the two simulator-wide environments"
+    )]
+    pub fn new_with(
+        constellation: Constellation,
+        prn: u8,
+        eph: &Ephemeris,
+        iono: &IonoUtc,
+        env: &RangeEnv,
+        galnav: Option<Arc<InavContext>>,
+        grx: GpsTime,
+        rx_ecef: [f64; 3],
+    ) -> Option<Self> {
         // Check visibility and compute initial pseudorange.
-        let rho = compute_range(eph, iono, grx, rx_ecef)?;
+        let rho = compute_range_with(eph, iono, env, grx, rx_ecef)?;
 
         // Generate the spreading code; the chip rate comes from the constellation.
         let (code, code_len) = match constellation {
@@ -134,25 +204,33 @@ impl Channel {
                 let bipolar = codegen::to_bipolar(&raw);
                 (bipolar.to_vec(), 1023usize)
             }
-            Constellation::BeiDou => {
-                let c = crate::gps_sim::beidou::generate_b1c_data(prn);
-                let len = c.len();
-                (c, len)
-            }
             Constellation::Galileo => {
-                let arr = crate::gps_sim::galileo::generate_e1b(prn);
-                let c: Vec<i8> = arr.to_vec();
+                let c = galileo::generate_e1b(prn).to_vec();
                 let len = c.len();
                 (c, len)
             }
         };
         let chip_rate = constellation.chip_rate();
 
-        // Use GPS-format nav message for all constellations (simulation approximation).
-        // For BeiDou and Galileo, the nav message format differs from GPS LNAV, but
-        // a GPS-style placeholder works for receiver spoofing because receivers use
-        // their own nav data databases for PVT.
-        let sbf = navmsg::eph_to_subframes(eph, iono);
+        let is_galileo = constellation == Constellation::Galileo;
+        let galileo = is_galileo.then(|| GalileoState {
+            msg: InavMessage::new(eph, prn, galnav.unwrap_or_default()),
+            frame: None,
+            symbols: Vec::new(),
+            sym: 0,
+        });
+        let code_pilot = if is_galileo {
+            galileo::generate_e1c(prn).to_vec()
+        } else {
+            Vec::new()
+        };
+
+        // Galileo has its own I/NAV; only GPS uses the LNAV subframes.
+        let sbf = if is_galileo {
+            [[0u32; 10]; 53]
+        } else {
+            navmsg::eph_to_subframes(eph, iono)
+        };
 
         // Initialise Doppler from the pseudorange rate so the first 100 ms step
         // already has the correct frequency offset, not a silent zero-Doppler artifact.
@@ -163,6 +241,9 @@ impl Channel {
             constellation,
             prn,
             code,
+            code_pilot,
+            galileo,
+            codes_per_bit: if is_galileo { 1 } else { 20 },
             code_len,
             chip_rate,
             f_carr,
@@ -195,6 +276,9 @@ impl Channel {
         // Align the bit counters to the signal's transmit time first — that
         // decides which frame the channel starts in — then build that frame.
         ch.init_code_phase(&rho, grx);
+        if is_galileo {
+            return Some(ch);
+        }
         let (dwrd, last) = navmsg::generate_nav_msg(&ch.sbf, ch.g0, ch.ipage, 0);
         ch.dwrd = dwrd;
         ch.last_word = last;
@@ -209,13 +293,58 @@ impl Channel {
 
     /// Re-read the current navigation bit after `dwrd` or the counters change.
     pub fn refresh_data_bit(&mut self) {
+        if let Some(gal) = &self.galileo {
+            self.data_bit = gal.symbol();
+            return;
+        }
         let word = self.dwrd.get(self.iword).copied().unwrap_or(0);
         self.data_bit = ((word >> (29 - self.ibit)) & 1) as i32 * 2 - 1;
     }
 
+    /// Instantaneous signal amplitude.
+    ///
+    /// GPS is plain BPSK: `data × chip`, unit amplitude. Galileo E1 is the
+    /// data component E1-B and the pilot E1-C in anti-phase, each carrying the
+    /// CBOC(6,1,1/11) sub-carrier at the sample's position in the chip:
+    /// `d·c_B·sc_B − s·c_C·sc_C`, with `s` the CS25 secondary chip. Peak
+    /// amplitude is about 2; the caller applies the Galileo gain.
+    ///
+    /// The sub-carriers come from `cboc`, which averages them over the sample
+    /// period; near a chip edge the neighbouring chip also contributes, as in
+    /// the C reference's `galCbocB`/`galCbocC` lookup.
+    pub fn amplitude(&self, cboc: &CbocTables) -> f64 {
+        let Some(gal) = &self.galileo else {
+            return f64::from(self.data_bit * self.code_ca);
+        };
+        let chip = (self.code_phase as usize).min(self.code_len - 1);
+        let n = (((self.code_phase - chip as f64) * cboc::NB as f64) as usize).min(cboc::NB - 1);
+        let secondary = f64::from(CS25.get(gal.sym % CS25.len()).copied().unwrap_or(1));
+        let data = f64::from(self.data_bit);
+        let chips_at = |idx: usize| {
+            (
+                data * f64::from(self.code.get(idx).copied().unwrap_or(1)),
+                secondary * f64::from(self.code_pilot.get(idx).copied().unwrap_or(1)),
+            )
+        };
+
+        let (b, c) = chips_at(chip);
+        let mut e1 = b * CbocTables::lookup(&cboc.b, 1, n) - c * CbocTables::lookup(&cboc.c, 1, n);
+        if n < cboc.edge {
+            let prev = (chip + self.code_len - 1) % self.code_len;
+            let (b, c) = chips_at(prev);
+            e1 += b * CbocTables::lookup(&cboc.b, 0, n) - c * CbocTables::lookup(&cboc.c, 0, n);
+        }
+        if n >= cboc::NB - cboc.edge {
+            let next = (chip + 1) % self.code_len;
+            let (b, c) = chips_at(next);
+            e1 += b * CbocTables::lookup(&cboc.b, 2, n) - c * CbocTables::lookup(&cboc.c, 2, n);
+        }
+        e1
+    }
     /// Advance to the next navigation bit and update [`Self::data_bit`].
     ///
-    /// Called once per 20 code periods (one 50 bps bit).  On crossing the end of
+    /// Called once per [`Self::codes_per_bit`] code periods (one 50 bps bit for
+    /// GPS, one 250 sps symbol for Galileo).  On crossing the end of
     /// the 30-second frame it swaps in the frame prepared by
     /// [`Self::prepare_next_frame`], so the bit stream continues seamlessly and
     /// the parity chain carries over.
@@ -229,7 +358,14 @@ impl Channel {
     /// stays exactly 30 s behind the signal: the receiver tracks perfectly,
     /// decodes a valid ephemeris, and places every satellite 30 s of orbit away
     /// from where it is.
+    ///
+    /// Galileo frames are rebuilt from the transmit time by [`Self::resync`], so they never go stale.
     pub fn advance_nav_bit(&mut self) {
+        if let Some(gal) = &mut self.galileo {
+            gal.sym = (gal.sym + 1).min(FRAME_SYMBOLS - 1);
+            self.data_bit = gal.symbol();
+            return;
+        }
         self.ibit += 1;
         if self.ibit >= 30 {
             // Start of a new navigation word.
@@ -277,6 +413,10 @@ impl Channel {
         self.f_code = self.chip_rate + self.f_carr / CARR_TO_CODE;
 
         let t_tx = grx.sec - rho.range / SPEED_OF_LIGHT;
+        if self.galileo.is_some() {
+            self.align_galileo(grx.add_secs(-rho.range / SPEED_OF_LIGHT));
+            return;
+        }
         let target = navmsg::frame_start(GpsTime {
             week: grx.week,
             sec: t_tx,
@@ -349,6 +489,10 @@ impl Channel {
         // Transmit time of the signal now arriving at the receiver.
         let t_tx = grx.sec - rho.range / SPEED_OF_LIGHT;
 
+        if self.galileo.is_some() {
+            self.align_galileo(grx.add_secs(-rho.range / SPEED_OF_LIGHT));
+            return;
+        }
         // Start of the frame containing that transmit time.
         self.g0 = navmsg::frame_start(GpsTime {
             week: grx.week,
@@ -358,6 +502,33 @@ impl Channel {
         self.set_counters(t_tx);
     }
 
+    /// Position the Galileo frame, symbol and code phase at transmit time `t_tx`.
+    ///
+    /// The frame buffer starts one second before a 30 s boundary `g0` (the last
+    /// page of the previous sub-frame), so `g0 = ⌊(t_tx + 1)/30⌋·30`. Each 4 ms
+    /// symbol is one 4092-chip code period: the symbol index and sub-symbol code
+    /// phase both follow from the time into the buffer, as in the C reference's
+    /// `computeCodePhase`. The CS25 secondary index is `sym % 25`, which stays
+    /// aligned with absolute time because 250 symbols per second is a multiple of
+    /// 25.
+    fn align_galileo(&mut self, t_tx: GpsTime) {
+        let shifted = t_tx.add_secs(1.0);
+        let g0 = GpsTime {
+            week: shifted.week,
+            sec: (shifted.sec / navmsg::FRAME_SECS).floor() * navmsg::FRAME_SECS,
+        };
+        let symbols = ((t_tx.sub(g0) + 1.0) * 250.0).max(0.0);
+        let symbol = (symbols as usize).min(FRAME_SYMBOLS - 1);
+
+        if let Some(gal) = &mut self.galileo {
+            gal.load_frame(g0);
+            gal.sym = symbol;
+        }
+        let into_symbol = (symbols - symbol as f64).clamp(0.0, 1.0);
+        self.code_phase = (into_symbol * self.code_len as f64).min(self.code_len as f64 - 1e-9);
+        self.icode = 0;
+        self.refresh_data_bit();
+    }
     /// Position the code phase and bit counters at transmit time `t_tx`, which
     /// must lie inside the frame beginning at [`Self::g0`].
     fn set_counters(&mut self, t_tx: f64) {
@@ -485,6 +656,57 @@ mod tests {
         assert!((ch.f_code - ch.chip_rate).abs() < 10.0);
     }
 
+    /// Galileo I/NAV must be positioned from the *transmit* time, one symbol per
+    /// code period. The expectation is derived from `t_tx` alone (a frame buffer
+    /// starts 1 s before a 30 s boundary), never from the channel's own state.
+    #[test]
+    fn galileo_symbol_and_secondary_code_follow_transmit_time() {
+        use crate::gps_sim::inav::InavMessage;
+
+        let eph = overhead_eph();
+        let iono = IonoUtc::default();
+        let g = visible_epoch(&eph, &iono);
+        let rx = rx_ecef();
+        let rho = compute_range(&eph, &iono, g, rx).expect("visible at chosen epoch");
+
+        let mut ch = Channel::new(Constellation::Galileo, 1, &eph, &iono, g, rx)
+            .expect("channel should be created for a visible satellite");
+        assert_eq!(ch.codes_per_bit, 1, "one 4 ms code period per I/NAV symbol");
+        assert_eq!(ch.code_len, 4092);
+        assert_eq!(ch.code_pilot.len(), 4092);
+
+        let t = g.add_secs(-rho.range / SPEED_OF_LIGHT);
+        let g0 = GpsTime {
+            week: t.week,
+            sec: ((t.sec + 1.0) / 30.0).floor() * 30.0,
+        };
+        let into_frame = (t.sec + 1.0 - g0.sec) * 250.0;
+        let expected = into_frame as usize;
+        let reference = InavMessage::new(&eph, 1, Default::default()).frame_symbols(g0);
+
+        let gal = ch.galileo.as_ref().expect("Galileo state");
+        assert_eq!(gal.sym, expected, "symbol index from transmit time");
+        assert_eq!(
+            ch.data_bit,
+            i32::from(reference[expected]),
+            "data symbol at that index"
+        );
+        let frac = into_frame - expected as f64;
+        assert!(
+            (ch.code_phase - frac * 4092.0).abs() < 1e-6,
+            "code phase is the fraction of a 4 ms symbol"
+        );
+
+        // 25 symbols later the secondary code and symbol index have both moved
+        // exactly as the absolute time says they must.
+        for _ in 0..25 {
+            ch.advance_nav_bit();
+        }
+        let gal = ch.galileo.as_ref().expect("Galileo state");
+        assert_eq!(gal.sym, expected + 25);
+        assert_eq!(gal.sym % 25, expected % 25, "CS25 period is 25 symbols");
+        assert_eq!(ch.data_bit, i32::from(reference[expected + 25]));
+    }
     // ── Navigation bit stream (receiver-side decoding) ────────────────────────
     //
     // The signal-chain tests prove the RF is well formed.  A receiver will
@@ -836,7 +1058,6 @@ mod tests {
         for (constellation, expected_len) in [
             (Constellation::Gps, 1023usize),
             (Constellation::Galileo, 4092),
-            (Constellation::BeiDou, 10230),
         ] {
             let mut eph = overhead_eph();
             eph.constellation = constellation;
