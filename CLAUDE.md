@@ -44,7 +44,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/app/waypoints.rs` | `impl MyApp` — waypoint load/save/edit/delete |
 | `src/app/simulation.rs` | `impl MyApp` — `start_*_simulation()`, `download_rinex*()`, `parse_blocked_prns()` |
 | `src/ui/mod.rs` | `update()` — the per-frame entry point; polls background tasks, then delegates |
-| `src/ui/chrome.rs` | Menu bar, API-key dialog, nav sidebar, `navigate()`, central-panel dispatch. **All `include_image!` macros live here**, so asset paths are `../../assets/img/` |
+| `src/ui/chrome.rs` | Nav sidebar, `navigate()`, central-panel dispatch. **All `include_image!` macros live here**, so asset paths are `../../assets/img/` |
 | `src/ui/widgets.rs` | Helpers shared across pages: `page_heading`, `section_title`, `add_map_zoom_controls`, `sortable_header_text`, `format_duration` |
 | `src/ui/home.rs` | Home page + `home_card()` |
 | `src/ui/route.rs` | Create UMF Route page, its maps, and `RoutePageActions` |
@@ -61,7 +61,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/simulator/state.rs` | `SimSettings`, `SimState`, `SimStatus` — shared between worker and UI |
 | `src/simulator/worker.rs` | `run()` / `run_static_loop()` — thin wrappers that delegate to `gps_sim::Simulator` |
 | `src/gps_sim/` | GPS L1 C/A baseband signal simulator. Sub-modules: `types`, `coords`, `orbit`, `ionosphere`, `troposphere`, `cboc`, `inav`, `galileo`, `codegen`, `navmsg`, `rinex`, `signal`, `fifo`, `hackrf`, `channel` (private), `sim` (private). Public entry point: `Simulator::builder()`. See **GPS simulator notes** below. |
-| `src/rinex.rs` | Downloads today's broadcast RINEX nav file from CDDIS via anonymous FTPS; re-exports `paths::rinex_dir` |
+| `src/rinex.rs` | Downloads today's broadcast RINEX nav file: RINEX 2 from CDDIS via anonymous FTPS (`blocking_download_gps`), RINEX 3 multi-GNSS from BKG over HTTPS (`download_multi_gnss`); re-exports `paths::rinex_dir` |
 | `src/map_plugin.rs` | walkers `Plugin` impls: `ClickCapturePlugin`, `WaypointMarkerPlugin`, `RouteLinePlugin`, `EditableRoutePlugin`, `PolylinePlugin` |
 | `src/paths.rs` | `data_root()` — resolves the writable application data root once per process; `umf_dir()` / `waypoint_dir()` / `rinex_dir()` create and return directories under it |
 | `src/import.rs` | `load_route_file()` — parses GPX and KML files into `[lat, lon]` sequences |
@@ -76,7 +76,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 
 **Data flow for GPS simulation:**
 
-1. User selects a RINEX nav file (or downloads today's from CDDIS via `rinex::blocking_download()` run in a `std::thread::spawn`) and a UMF motion file, then clicks "Start".
+1. User selects a RINEX nav file (or downloads today's file via `download_rinex()`: CDDIS on a `std::thread::spawn`, BKG on `self.rt`) and a UMF motion file, then clicks "Start".
 2. The UI spawns a dedicated OS thread running `simulator::worker::run()` (dynamic route) or `run_static_loop()` (fixed position).
 3. `worker` calls `gps_sim::Simulator::builder()` with RINEX path, location/motion-file, output target, stop flag, and an `on_event` callback, then calls `.run()`.
 4. Inside `gps_sim`, the signal chain is: RINEX → ephemeris → channel allocator (≤12 SVs) → 100 ms IQ accumulation loop → FIFO (8 × 262 KB) → TX thread → HackRF / IQ file / UDP / TCP / Null.
@@ -195,7 +195,6 @@ These tests anchor their expectations to `grx` and the pseudorange — **never t
 **UI rendering pattern:**
 
 `eframe::App::update` delegates immediately to `ui::update(app, ctx)`, which renders:
-- `TopBottomPanel` (top) — File menu + theme toggle
 - `SidePanel` (left) — logo (click → Home) + four `nav_image_active_with_tooltip` buttons that set `app.current_mode`
 - `CentralPanel` — wraps all page content in a `ScrollArea::vertical()` (auto-scrolls when content exceeds window height), then dispatches on `app.current_mode`
 

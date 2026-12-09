@@ -15,7 +15,7 @@ pub(crate) mod widgets;
 use eframe::egui;
 
 use crate::app::{AppStatus, MyApp};
-use crate::ui::chrome::{show_api_key_dialog, show_central_panel, show_menu_bar, show_nav_panel};
+use crate::ui::chrome::{show_central_panel, show_nav_panel};
 
 /// Main render entry point — called every frame from `eframe::App::update`.
 #[expect(
@@ -202,11 +202,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
 
-    show_menu_bar(app, ctx);
     update_map_theme(app, ctx);
     show_nav_panel(app, ctx);
     show_central_panel(app, ctx);
-    show_api_key_dialog(app, ctx);
 }
 
 fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {

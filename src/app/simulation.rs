@@ -32,26 +32,34 @@ impl MyApp {
         self.sim_rinex_constellations_initialized = true;
     }
 
-    /// Spawns an async task that downloads today's RINEX nav file from CDDIS.
+    /// Starts a RINEX download for the selected format.
     ///
     /// The result is delivered via `sim_rinex_download`; the UI polls it each
-    /// frame and updates `sim_rinex_path` on success.
+    /// frame and analyzes the file on success.
     pub fn download_rinex(&mut self) {
         let (tx, rx) = mpsc::channel();
         self.sim_rinex_download = Some(rx);
         self.sim_rinex_dl_error = None;
         let (doy, year) = crate::rinex::today_doy_year();
-        let format = self.sim_rinex_format;
-        // Use a plain OS thread rather than Tokio's spawn_blocking.  On
-        // Windows, spawn_blocking threads can interact with the SChannel TLS
-        // certificate-verification machinery (CRL/OCSP via WinHTTP/COM),
-        // which can deadlock against eframe's Win32 message pump.  A plain
-        // std::thread is fully isolated from both Tokio and the UI thread's
-        // COM apartment.
-        std::thread::spawn(move || {
-            tx.send(crate::rinex::blocking_download(doy, year, format))
-                .ok();
-        });
+        match self.sim_rinex_format {
+            crate::rinex::RinexFormat::Gps => {
+                // Use a plain OS thread rather than Tokio's spawn_blocking.  On
+                // Windows, spawn_blocking threads can interact with the SChannel TLS
+                // certificate-verification machinery (CRL/OCSP via WinHTTP/COM),
+                // which can deadlock against eframe's Win32 message pump.  A plain
+                // std::thread is fully isolated from both Tokio and the UI thread's
+                // COM apartment.
+                std::thread::spawn(move || {
+                    tx.send(crate::rinex::blocking_download_gps(doy, year)).ok();
+                });
+            }
+            crate::rinex::RinexFormat::MultiGnss => {
+                self.rt.spawn(async move {
+                    tx.send(crate::rinex::download_multi_gnss(doy, year).await)
+                        .ok();
+                });
+            }
+        }
     }
 
     /// Spawns the simulation worker thread.

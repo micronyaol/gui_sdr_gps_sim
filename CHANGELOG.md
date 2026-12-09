@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Top menu bar** (File, RINEX, theme toggle). RINEX controls live in the
+  Settings tab; the theme toggle and Quit are gone.
+- **ORS API key dialog** and the saved key. The ORS key is now read from the
+  `ORS_API_KEY` environment variable. A key saved by an earlier version stays in
+  eframe storage but is no longer used.
 - **BeiDou B1C support.** The B1C signal generator, the BeiDou RINEX (`C`)
   records, the `use_beidou` builder option and the "BeiDou B1C" checkbox are
   gone; the saved `sim_use_beidou` setting is ignored. GPS L1 C/A and Galileo E1
@@ -16,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **RINEX Navigation Data group in the Settings tab** (GPS L1 C/A Simulator),
+  with format choice, file selection, download and status.
+- **RINEX 3 multi-GNSS download from BKG** (`igs.bkg.bund.de`, HTTPS, no
+  registration). The final `BRDC00IGS_R` file is tried first, then the
+  real-time `BRDC00WRD_S` / `BRDC00WRD_R` merges (the only ones published for
+  the current day), then up to 7 earlier days. The GPS RINEX 2 download stays
+  on CDDIS.
 - **Full Galileo E1 CBOC(6,1,1/11)** waveform with precomputed lookup tables;
   Galileo defaults to 15 MSPS (BOC(6,1) is dropped with a warning below
   14.322 MSPS).
@@ -24,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the ICD page schedule.
 - **Tropospheric delay option** (`tropospheric_delay(bool)`, Settings checkbox,
   default on).
+
+### Fixed
+
+- RINEX 3.05 files lost most GPS ephemerides: GLONASS records are five lines, not four, so the skip count for unsupported constellations lost sync. Foreign records are now skipped by their indented continuation lines.
+- IQ generation is split across threads per 100 ms step. A GPS + Galileo scene at 5 MSPS generated slower than real time, so the HackRF underran and the phone saw about 12 dB less signal than the same IQ sent with `hackrf_transfer`. The output is unchanged.
 
 ### Changed
 

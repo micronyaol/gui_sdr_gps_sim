@@ -70,10 +70,14 @@ impl MyApp {
             }
         }
 
-        let api_key = self.ors_api_key.trim().to_owned();
+        let api_key = std::env::var("ORS_API_KEY")
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
         if api_key.is_empty() {
             self.status = AppStatus::Error(
-                "No ORS API key set. Use File → Set ORS API Key… to add your key.".to_owned(),
+                "No ORS API key. Set the ORS_API_KEY environment variable and restart the app."
+                    .to_owned(),
             );
             return;
         }

@@ -1600,51 +1600,84 @@ fn generate_iq(
         let cos_tab = &*COS_TABLE;
         let sin_tab = &*SIN_TABLE;
 
-        for _ in 0..samples_per_step {
-            let mut i_acc = 0i32;
-            let mut q_acc = 0i32;
+        // Channels are independent within a step, so they are split across
+        // threads; each worker sums its share into its own accumulator and the
+        // integer sums are added afterwards, so the output does not depend on
+        // the thread count. One core cannot keep up with a Galileo constellation
+        // at 5 MSPS in real time, which starves the HackRF.
+        let workers = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .min(channels.len())
+            .max(1);
+        let chunk = channels.len().div_ceil(workers).max(1);
+        let cboc_ref = &cboc;
+        let partials: Vec<Vec<i32>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = channels
+                .chunks_mut(chunk)
+                .zip(gains.chunks(chunk))
+                .map(|(chs, gs)| {
+                    scope.spawn(move || {
+                        let mut acc = vec![0i32; samples_per_step * 2];
+                        for (ch, &gain) in chs.iter_mut().zip(gs.iter()) {
+                            for pair in acc.chunks_exact_mut(2) {
+                                // Look up carrier phase.
+                                let itable = (ch.carr_phase * 512.0) as usize & 511;
+                                let iq_sign = ch.amplitude(cboc_ref);
+                                // Multiply table value (int) by floating-point gain, matching the C
+                                // reference: ip = dataBit * codeCA * cosTable[i] * gain[i]
+                                if let [i_out, q_out] = pair {
+                                    *i_out += (iq_sign * cos_tab[itable] as f64 * gain) as i32;
+                                    *q_out += (iq_sign * sin_tab[itable] as f64 * gain) as i32;
+                                }
 
-            for (ch, &gain) in channels.iter_mut().zip(gains.iter()) {
-                // Look up carrier phase.
-                let itable = (ch.carr_phase * 512.0) as usize & 511;
-                let iq_sign = ch.amplitude(&cboc);
-                // Multiply table value (int) by floating-point gain, matching the C
-                // reference: ip = dataBit * codeCA * cosTable[i] * gain[i]
-                i_acc += (iq_sign * cos_tab[itable] as f64 * gain) as i32;
-                q_acc += (iq_sign * sin_tab[itable] as f64 * gain) as i32;
+                                // ── Advance code phase ────────────────────────────────
+                                ch.code_phase += ch.f_code * dt;
+                                let code_len_f = ch.code_len as f64;
+                                if ch.code_phase >= code_len_f {
+                                    ch.code_phase -= code_len_f;
+                                    ch.icode += 1;
+                                    if ch.icode >= ch.codes_per_bit {
+                                        // Start of a new navigation bit.
+                                        ch.icode = 0;
+                                        ch.advance_nav_bit();
+                                    }
+                                }
+                                // Update the spreading chip from the continuous code-phase
+                                // accumulator every sample (not just at code-period
+                                // boundaries).  code_phase ∈ [0, code_len) so the integer
+                                // part is the current chip index.
+                                let chip_idx = ch.code_phase as usize % ch.code_len;
+                                ch.code_ca = ch.code[chip_idx] as i32;
 
-                // ── Advance code phase ────────────────────────────────────────
-                ch.code_phase += ch.f_code * dt;
-                let code_len_f = ch.code_len as f64;
-                if ch.code_phase >= code_len_f {
-                    ch.code_phase -= code_len_f;
-                    ch.icode += 1;
-                    if ch.icode >= ch.codes_per_bit {
-                        // Start of a new navigation bit.
-                        ch.icode = 0;
-                        ch.advance_nav_bit();
-                    }
-                }
-                // Update the spreading chip from the continuous code-phase accumulator
-                // every sample (not just at code-period boundaries).  code_phase ∈ [0,
-                // code_len) so the integer part is the current chip index.
-                let chip_idx = ch.code_phase as usize % ch.code_len;
-                ch.code_ca = ch.code[chip_idx] as i32;
+                                // ── Advance carrier phase ─────────────────────────────
+                                ch.carr_phase += ch.f_carr * dt;
+                                if ch.carr_phase >= 1.0 {
+                                    ch.carr_phase -= 1.0;
+                                } else if ch.carr_phase < 0.0 {
+                                    ch.carr_phase += 1.0;
+                                }
+                            }
+                        }
+                        acc
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_default())
+                .collect()
+        });
 
-                // ── Advance carrier phase ─────────────────────────────────────
-                ch.carr_phase += ch.f_carr * dt;
-                if ch.carr_phase >= 1.0 {
-                    ch.carr_phase -= 1.0;
-                } else if ch.carr_phase < 0.0 {
-                    ch.carr_phase += 1.0;
-                }
-            }
-
-            // ── Quantise to 8-bit signed and write interleaved I/Q ────────────
-            // Right-shift by 4 to bring the summed value into the ±128 range; saturate\r\n            // rather than wrap if a strong scene (many Galileo channels) overshoots.
-            buf[buf_pos] = (i_acc >> 4).clamp(-128, 127) as i8;
-            buf[buf_pos + 1] = (q_acc >> 4).clamp(-128, 127) as i8;
-            buf_pos += 2;
+        // ── Quantise to 8-bit signed and write interleaved I/Q ────────────────
+        // Right-shift by 4 to bring the summed value into the ±128 range; saturate
+        // rather than wrap if a strong scene (many Galileo channels) overshoots.
+        for k in 0..samples_per_step * 2 {
+            let sum: i32 = partials
+                .iter()
+                .map(|p| p.get(k).copied().unwrap_or(0))
+                .sum();
+            buf[buf_pos] = (sum >> 4).clamp(-128, 127) as i8;
+            buf_pos += 1;
 
             if buf_pos >= HACKRF_BUF_BYTES {
                 // Buffer is full — hand it to the TX thread and get a fresh one.

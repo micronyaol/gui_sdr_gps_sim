@@ -201,14 +201,12 @@ fn parse(reader: Box<dyn BufRead>) -> Result<NavData, SimError> {
                     let p = line[1..3].trim().parse::<usize>().unwrap_or(0);
                     (Constellation::Galileo, p, 4)
                 }
-                _ => {
-                    // Skip unsupported constellations (GLONASS 'R', SBAS 'S', etc.).
-                    let remaining_lines = if matches!(first, 'R' | 'S') { 3 } else { 7 };
-                    for _ in 0..remaining_lines {
-                        let _skip = read_line(&mut lines);
-                    }
-                    continue;
-                }
+                // Unsupported constellations (GLONASS, SBAS, BeiDou, ...) are
+                // skipped line by line: their continuation lines are indented, so
+                // they fall here too. Counting lines instead breaks because the
+                // GLONASS record is 4 lines in RINEX 3.04 and 5 in 3.05, and a
+                // miscount swallows the GPS records that follow.
+                _ => continue,
             }
         } else {
             // RINEX 2: GPS only, 2-digit PRN at column 0.
@@ -536,6 +534,37 @@ mod tests {
         assert_eq!(gps.toc.week, gps_epoch.week);
         assert_eq!(gps.toc.sec, gps_epoch.sec);
         assert_eq!(gps.af0, -1.0);
+        Ok(())
+    }
+
+    /// RINEX 3.05 GLONASS records are one line longer than in 3.04. Counting
+    /// lines to skip them desynchronised the parser and dropped most of the GPS
+    /// records that followed, leaving a day's file with only its first and last
+    /// ephemerides.
+    #[test]
+    fn glonass_record_length_does_not_matter() -> Result<(), Box<dyn std::error::Error>> {
+        let mut data = format!(
+            "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\n",
+            "     3.05           N: GNSS NAV DATA    M", ""
+        );
+        for hour in 0..3 {
+            data.push_str(&format!("R01 2026 01 01 {hour:02} 00 00 0.0E+00\n"));
+            data.push_str("    0\n    0\n    0\n    0\n");
+            data.push_str(&format!("S120 2026 01 01 {hour:02} 00 00 0.0E+00\n"));
+            data.push_str("    0\n    0\n    0\n");
+            data.push_str(&format!(
+                "G01 2026 01 01 {hour:02} 00 00{:19.12E}{:19.12E}{:19.12E}\n",
+                0.0, 0.0, 0.0
+            ));
+            for _ in 0..7 {
+                data.push_str(&format!(
+                    "    {:19.12E}{:19.12E}{:19.12E}{:19.12E}\n",
+                    0.0, 0.0, 0.0, 0.0
+                ));
+            }
+        }
+        let nav = parse(Box::new(Cursor::new(data)))?;
+        assert_eq!(nav.gps.len(), 3);
         Ok(())
     }
 

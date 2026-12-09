@@ -56,6 +56,11 @@ tempfile = "3"
 [profile.release]
 opt-level = 3
 
+# Real-time IQ generation for the HackRF must keep up with the sample rate;
+# an unoptimized build runs slower than real time and underruns the transmitter.
+[profile.dev]
+opt-level = 2
+
 # Optimize all dependencies even in debug builds:
 [profile.dev.package."*"]
 opt-level = 2

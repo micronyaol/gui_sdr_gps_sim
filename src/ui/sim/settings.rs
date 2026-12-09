@@ -24,6 +24,15 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     );
     ui.add_space(6.0);
 
+    // ── RINEX navigation data ─────────────────────────────────────────────────
+    ui.add_enabled_ui(!either_running, |ui| {
+        ui.group(|ui| {
+            section_title(ui, "RINEX Navigation Data");
+            show_rinex_controls(app, ui);
+        });
+    });
+    ui.add_space(8.0);
+
     // ── Simulation settings ───────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         ui.group(|ui| {
@@ -337,6 +346,100 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                 .small()
                 .color(egui::Color32::GOLD),
         );
+    }
+}
+
+/// RINEX navigation-file controls: format, file selection, download and status.
+///
+/// Shared by the Settings tab and the top-bar RINEX menu. `ui.close()` only
+/// has an effect inside a menu, so it is safe to call from either place.
+pub(crate) fn show_rinex_controls(app: &mut MyApp, ui: &mut egui::Ui) {
+    let busy = app.sim_rinex_dialog.is_some()
+        || app.sim_rinex_download.is_some()
+        || app.sim_rinex_analysis.is_some();
+
+    ui.horizontal(|ui| {
+        ui.label("Selected file:");
+        let (name, full) = app.sim_rinex_path.as_deref().map_or_else(
+            || {
+                (
+                    "None selected".to_owned(),
+                    "No RINEX file selected.".to_owned(),
+                )
+            },
+            |path| {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                (name, path.display().to_string())
+            },
+        );
+        ui.label(egui::RichText::new(name).monospace().weak())
+            .on_hover_text(full);
+    });
+
+    ui.add_enabled_ui(!busy, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Format:");
+            ui.selectable_value(
+                &mut app.sim_rinex_format,
+                crate::rinex::RinexFormat::Gps,
+                "RINEX 2 GPS",
+            )
+            .on_hover_text("Daily GPS broadcast file from CDDIS (NASA).");
+            ui.selectable_value(
+                &mut app.sim_rinex_format,
+                crate::rinex::RinexFormat::MultiGnss,
+                "RINEX 3 multi-GNSS",
+            )
+            .on_hover_text(
+                "Merged IGS broadcast file from BKG (no registration). \
+                 Contains GPS and Galileo; required for Galileo E1.",
+            );
+        });
+        ui.horizontal(|ui| {
+            if ui
+                .button("Select file…")
+                .on_hover_text("Choose a RINEX navigation file from disk.")
+                .clicked()
+            {
+                app.sim_rinex_dialog = Some(crate::simulator::open_file_dialog(
+                    "Select RINEX Navigation File",
+                    &[(
+                        "RINEX Navigation",
+                        &[
+                            "nav", "n", "rnx", "gz", "22n", "23n", "24n", "25n", "26n", "27n",
+                        ],
+                    )],
+                    crate::rinex::rinex_dir().ok(),
+                ));
+                ui.close();
+            }
+            let source = match app.sim_rinex_format {
+                crate::rinex::RinexFormat::Gps => "Download today's GPS file from CDDIS.",
+                crate::rinex::RinexFormat::MultiGnss => {
+                    "Download today's multi-GNSS file from BKG (falls back to yesterday)."
+                }
+            };
+            if ui
+                .button("Download today's file")
+                .on_hover_text(source)
+                .clicked()
+            {
+                app.download_rinex();
+                ui.close();
+            }
+        });
+    });
+
+    if app.sim_rinex_download.is_some() {
+        ui.label("Downloading…");
+    }
+    if app.sim_rinex_analysis.is_some() {
+        ui.label("Analyzing…");
+    }
+    if let Some(error) = &app.sim_rinex_dl_error {
+        ui.colored_label(egui::Color32::RED, error);
     }
 }
 

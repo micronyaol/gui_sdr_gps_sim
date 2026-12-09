@@ -439,20 +439,6 @@ pub struct MyApp {
     /// Path of the last successfully imported `GPX`/`KML` file (not persisted).
     #[serde(skip)]
     pub draw_import_path: Option<std::path::PathBuf>,
-
-    // ── ORS API key dialog ────────────────────────────────────────────────────
-    /// Stored ORS API key — persisted by eframe in the OS app-data directory,
-    /// never in the repository.
-    pub ors_api_key: String,
-    /// Whether the "Set ORS API Key" dialog is open (not persisted).
-    #[serde(skip)]
-    pub ors_key_dialog_open: bool,
-    /// Current text in the API key input field (not persisted).
-    #[serde(skip)]
-    pub ors_key_input: String,
-    /// Whether the key is shown as plain text or obscured (not persisted).
-    #[serde(skip)]
-    pub ors_key_show: bool,
 }
 
 impl Default for MyApp {
@@ -589,10 +575,6 @@ impl Default for MyApp {
             draw_route_status: None,
             draw_import_dialog: None,
             draw_import_path: None,
-            ors_api_key: String::new(),
-            ors_key_dialog_open: false,
-            ors_key_input: String::new(),
-            ors_key_show: false,
         }
     }
 }

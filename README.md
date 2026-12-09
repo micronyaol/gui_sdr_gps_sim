@@ -71,7 +71,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | **HackRF output** | Transmit directly via a connected HackRF One |
 | **IQ file output** | Save raw 8-bit IQ samples to a binary file for offline use |
 | **UDP / TCP streaming** | Stream IQ samples over the network for GNU Radio or other tools |
-| **RINEX download** | Download today's broadcast ephemeris automatically from NASA CDDIS |
+| **RINEX download** | Download today's broadcast ephemeris: GPS RINEX 2 from NASA CDDIS, multi-GNSS RINEX 3 from the BKG IGS archive |
 | **Advanced signal control** | Constellation selection, ionospheric model, elevation mask, PRN blocking, oscillator offset, leap seconds, fixed gain |
 
 ---
@@ -98,7 +98,7 @@ The HackRF driver must be accessible without administrator / root privileges:
 | Requirement | Notes |
 |---|---|
 | **Rust 1.88** | Installed automatically via `rustup` — the `rust-toolchain` file in the repo handles this |
-| **OpenRouteService API key** | Free account at [openrouteservice.org](https://openrouteservice.org/dev/#/signup) — only needed for ORS route generation |
+| **OpenRouteService API key** | Free account at [openrouteservice.org](https://openrouteservice.org/dev/#/signup). Set it as the `ORS_API_KEY` environment variable; only needed for ORS route generation |
 
 ---
 
@@ -165,7 +165,7 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 ## Quick start
 
 1. **Launch the app** and navigate to the **GPS Simulator** page using the left sidebar.
-2. **Select a RINEX file** — use the **RINEX** menu to browse for a navigation file or download today's GPS RINEX 2 or multi-GNSS RINEX 3 file from NASA CDDIS.
+2. **Select a RINEX file** — in **GPS L1 C/A Simulator → Settings → RINEX Navigation Data**, browse for a navigation file or download today's GPS RINEX 2 (CDDIS) or multi-GNSS RINEX 3 (BKG) file.
 
    Download it *shortly before you transmit*. An ephemeris is only valid for about two hours either side of its reference time — beyond that a strict receiver discards it and will never report a position, however clean the signal looks. The app warns you when the file it loaded is more than two hours stale.
 3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the ORS API, set a speed, and click *Generate User Motion File*.
@@ -190,8 +190,10 @@ Simulates a receiver moving along a pre-recorded UMF motion file.
 
 **Steps:**
 
-1. **RINEX navigation file** — use the global **RINEX** menu to select a `.nav` / `.rnx` file or download a broadcast ephemeris from [NASA CDDIS](https://cddis.nasa.gov/). The selected file applies to all simulator modes. Downloads are saved to `Rinex_files/` in the [data directory](#where-files-are-stored).
-   The format choice controls downloads only; it does not change the selected file. If today's multi-GNSS file is not yet available, the download tries yesterday's file.
+1. **RINEX navigation file** — the **RINEX Navigation Data** group at the top of the Settings tab selects a `.nav` / `.rnx` file or downloads a broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `Rinex_files/` in the [data directory](#where-files-are-stored).
+   - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/).
+   - **RINEX 3 multi-GNSS** downloads from the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/) over HTTPS (no registration). It contains GPS and Galileo. Today's file is the real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` file replaces it once published. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
+   The format choice controls downloads only; it does not change the selected file.
 
 2. **Select a route** — either:
    - Click a row in the **Route Library** table to auto-fill the path and preview the route on the map, or
@@ -325,7 +327,7 @@ The route is saved to `./umf/` and appears immediately in the Route Library.
 
 Fetches a realistic road, path, or cycling route between waypoints using the free [OpenRouteService](https://openrouteservice.org/) directions API.
 
-**Setup:** enter your API key via *File → Set ORS API Key* (free account required).
+**Setup:** set the `ORS_API_KEY` environment variable to your API key before starting the app (free account required).
 
 **Steps:**
 1. Choose a **profile**: foot-walking, cycling-regular, driving-car, and more.
@@ -544,7 +546,7 @@ gui_sdr_gps_sim/
 │   │   └── simulation.rs    Simulator start-up and RINEX download
 │   ├── ui/                  One module per page
 │   │   ├── mod.rs           Per-frame update(); polls background tasks
-│   │   ├── chrome.rs        Menu bar, sidebar, central-panel dispatch
+│   │   ├── chrome.rs        Sidebar, central-panel dispatch
 │   │   ├── widgets.rs       Shared headings, tables, map zoom controls
 │   │   ├── route.rs         Create UMF Route page
 │   │   ├── waypoints.rs     Manage Waypoints page
@@ -575,7 +577,7 @@ gui_sdr_gps_sim/
 │   │   ├── pipeline.rs      End-to-end route generation pipeline
 │   │   └── geojson.rs       ORS GeoJSON response types
 │   ├── library.rs           Route library scanner
-│   ├── rinex.rs             NASA CDDIS FTPS downloader
+│   ├── rinex.rs             RINEX downloaders (CDDIS FTPS, BKG HTTPS)
 │   ├── waypoint.rs          Waypoint persistence
 │   ├── geo.rs               Coordinate maths + CSV writer
 │   ├── import.rs            GPX / KML parser
