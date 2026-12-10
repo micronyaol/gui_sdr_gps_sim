@@ -289,6 +289,28 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                     ui.horizontal(|ui| {
                         ui.label(tr(ui, "File path:", "Путь к файлу:"));
                         ui.text_edit_singleline(&mut app.sim_iq_file_path);
+                        if ui
+                            .add_enabled(
+                                app.sim_iq_dialog.is_none(),
+                                egui::Button::new(tr(ui, "Select file…", "Выбрать файл…")),
+                            )
+                            .clicked()
+                        {
+                            let path = std::path::Path::new(&app.sim_iq_file_path);
+                            let start_dir = path
+                                .parent()
+                                .filter(|dir| !dir.as_os_str().is_empty())
+                                .map(std::path::Path::to_path_buf);
+                            let file_name = path
+                                .file_name()
+                                .map_or_else(String::new, |name| name.to_string_lossy().into());
+                            app.sim_iq_dialog = Some(crate::simulator::save_file_dialog(
+                                tr(ui, "Select IQ output file", "Выберите файл вывода IQ"),
+                                &[("IQ files", &["iq"])],
+                                start_dir,
+                                file_name,
+                            ));
+                        }
                     });
                 }
                 crate::simulator::SimOutputType::Udp => {

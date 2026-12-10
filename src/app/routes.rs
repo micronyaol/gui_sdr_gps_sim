@@ -105,7 +105,7 @@ impl MyApp {
     /// Draw/Import branch of [`Self::generate`].
     ///
     /// Serialises the current `draw_route_points` as a `GeoJSON` `FeatureCollection`,
-    /// writes it to `umf/drawn_route.geojson`, then runs the segmentation pipeline.
+    /// writes it to `route/drawn_route.geojson`, then runs the segmentation pipeline.
     fn generate_from_drawn_route(&mut self, route_name: String, velocity: f64) {
         if self.draw_route_points.len() < 2 {
             self.status = AppStatus::Error(UiError::new(
@@ -139,7 +139,7 @@ impl MyApp {
             }
         };
 
-        let path = match crate::paths::umf_dir() {
+        let path = match crate::paths::route_dir() {
             Ok(dir) => dir.join("drawn_route.geojson"),
             Err(e) => {
                 self.status = AppStatus::Error(UiError::diagnostic(

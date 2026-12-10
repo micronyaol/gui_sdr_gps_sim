@@ -139,8 +139,8 @@ Rust 1.88 is selected automatically from the `rust-toolchain` file.
 
 ## Where files are stored
 
-Routes, waypoints and downloaded RINEX files live in three folders — `umf/`,
-`waypoint/` and `Rinex_files/` — under a single **data directory**. The app
+Routes, waypoints and downloaded RINEX files live in three folders — `route/`,
+`waypoint/` and `rinex/` — under a single **data directory**. The app
 picks the first of these it can actually write to, and logs the choice at
 start-up (`RUST_LOG=info`):
 
@@ -159,7 +159,7 @@ opens in the right folder regardless of which one was chosen.
 The working directory is skipped when it is a filesystem root or sits under the
 Windows directory: a Start-menu shortcut with no working directory set starts the
 process in `C:\Windows\system32`, which is why earlier versions reported
-*"Cannot create 'C:\Windows\system32\Rinex_files': Access denied (os error 5)"*.
+*"Cannot create 'C:\Windows\system32\rinex': Access denied (os error 5)"*.
 
 ---
 
@@ -191,7 +191,7 @@ Simulates a receiver moving along a route loaded from a CSV file.
 
 **Steps:**
 
-1. **RINEX navigation file** — the **RINEX Navigation Data** group at the top of the Settings tab selects a `.nav` / `.rnx` file or downloads a broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `Rinex_files/` in the [data directory](#where-files-are-stored).
+1. **RINEX navigation file** — the **RINEX Navigation Data** group at the top of the Settings tab selects a `.nav` / `.rnx` file or downloads a broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `rinex/` in the [data directory](#where-files-are-stored).
    - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/).
    - **RINEX 3 multi-GNSS** downloads from the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/) over HTTPS (no registration). It contains GPS and Galileo. Today's file is the real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` file replaces it once published. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
    The format choice controls downloads only; it does not change the selected file.
@@ -320,7 +320,7 @@ Navigate to **Create Route** using the left sidebar.
 2. Enter a **Velocity (km/h)** — the speed at which the receiver moves along the route.
 3. Choose one of the four route sources below, then click **Generate Route CSV**.
 
-The route is saved to `./umf/` and appears immediately in the Route Library.
+The route is saved to `./route/` and appears immediately in the Route Library.
 
 ---
 
@@ -404,7 +404,7 @@ Waypoints are saved to the `waypoint/` folder of the [data directory](#where-fil
 
 Navigate to **Route Library** using the left sidebar.
 
-Shows all route CSV files found in `./umf/` with their distance, estimated duration, and velocity.
+Shows all route CSV files found in `./route/` with their distance, estimated duration, and velocity.
 
 | Action | How |
 |---|---|
@@ -586,9 +586,9 @@ gui_sdr_gps_sim/
 │   ├── gps_acquisition.py   Parallel code-phase acquisition search
 │   └── plot_iq_file.py      Spectrum and IQ-statistics plots
 ├── assets/img/              Embedded UI images
-├── umf/                     Generated route CSVs, GeoJSON, library.json  (data dir)
+├── route/                   Generated route CSVs, GeoJSON, library.json  (data dir)
 ├── waypoint/                Saved waypoints                              (data dir)
-├── Rinex_files/             Downloaded RINEX navigation files            (data dir)
+├── rinex/                   Downloaded RINEX navigation files            (data dir)
 ├── rust-toolchain           Pins Rust 1.88
 ├── CHANGELOG.md             Release history
 └── check.sh                 Local CI script

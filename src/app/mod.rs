@@ -180,6 +180,10 @@ pub struct MyApp {
     /// Path to the RINEX navigation file.
     pub sim_rinex_path: Option<PathBuf>,
 
+    /// Pending IQ output file-dialog receiver (not persisted).
+    #[serde(skip)]
+    pub sim_iq_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
+
     /// Format selected for the next global RINEX download.
     pub sim_rinex_format: crate::rinex::RinexFormat,
 
@@ -421,7 +425,7 @@ pub struct MyApp {
     pub sim_lib_map_memory: walkers::MapMemory,
 
     // ── Route Library (ManageUmfRoutes page) ──────────────────────────────────
-    /// Routes loaded from `umf/library.json` (not persisted).
+    /// Routes loaded from `route/library.json` (not persisted).
     #[serde(skip)]
     pub library: Vec<crate::library::RouteEntry>,
     /// Whether `library` has been loaded from disk this session (not persisted).
@@ -519,6 +523,7 @@ impl Default for MyApp {
             sim_tab: SimTab::Dynamic,
             sim_last_mode: SimTab::Dynamic,
             sim_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
+            sim_iq_dialog: None,
             sim_rinex_format: crate::rinex::RinexFormat::default(),
             sim_rinex_constellations_initialized: false,
             sim_rinex_analysis: None,

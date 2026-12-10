@@ -35,7 +35,7 @@ pub async fn run_pipeline(
 
     let count = all_points.len();
 
-    let out_dir = crate::paths::umf_dir()?;
+    let out_dir = crate::paths::route_dir()?;
     let csv_path = out_dir.join(format!("{route_name}.csv"));
     write_transmit_points_to_csv(&all_points, &csv_path).map_err(|e| e.to_string())?;
 
@@ -136,7 +136,7 @@ pub async fn run_pipeline_from_geojson(
 
     let count = all_points.len();
 
-    let out_dir = crate::paths::umf_dir()?;
+    let out_dir = crate::paths::route_dir()?;
     let csv_path = out_dir.join(format!("{route_name}.csv"));
     write_transmit_points_to_csv(&all_points, &csv_path).map_err(|e| e.to_string())?;
 

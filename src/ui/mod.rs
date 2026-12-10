@@ -55,6 +55,14 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     // ── GPS Simulator bookkeeping ────────────────────────────────────────────
 
     // Poll pending file-dialog results.
+    if let Some(rx) = &app.sim_iq_dialog {
+        if let Ok(path) = rx.try_recv() {
+            if let Some(path) = path {
+                app.sim_iq_file_path = path.display().to_string();
+            }
+            app.sim_iq_dialog = None;
+        }
+    }
     if let Some(rx) = &app.sim_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
             if let Some(path) = path {
@@ -99,7 +107,8 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     // Keep repainting while any file-dialog is open so the result is picked
     // up immediately when the OS dialog closes (egui receives no input events
     // while a native dialog has focus).
-    if app.sim_rinex_dialog.is_some()
+    if app.sim_iq_dialog.is_some()
+        || app.sim_rinex_dialog.is_some()
         || app.sim_motion_dialog.is_some()
         || app.route_geojson_dialog.is_some()
         || app.draw_import_dialog.is_some()

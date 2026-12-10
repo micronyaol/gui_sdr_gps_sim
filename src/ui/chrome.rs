@@ -258,7 +258,7 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
                                     "Выберите файл маршрута GeoJSON",
                                 ),
                                 &[("GeoJSON", &["geojson", "json"])],
-                                crate::paths::umf_dir().ok(),
+                                crate::paths::route_dir().ok(),
                             ));
                         }
                         if actions.draw_undo_last {

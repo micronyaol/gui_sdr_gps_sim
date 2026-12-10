@@ -13,9 +13,9 @@ target_wasm
 .lycheecache
 
 # directories created by the project
-umf/
-waypoint/
-Rinex_files/
+/route/
+/waypoint/
+/rinex/
 
 # raw IQ captures — large binaries, regenerate with examples/gen_iq.rs or hackrf_transfer
 *.iq

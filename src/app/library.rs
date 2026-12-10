@@ -1,4 +1,4 @@
-//! Route-library management - scanning `umf/` for CSV routes and loading,
+//! Route-library management - scanning `route/` for CSV routes and loading,
 //! editing, and deleting the entries recorded in `library.json`.
 
 use crate::app::{MyApp, RouteSource};
@@ -13,16 +13,16 @@ impl MyApp {
             return;
         };
         let name = entry.name.clone();
-        let Ok(umf_dir) = crate::paths::umf_dir() else {
+        let Ok(route_dir) = crate::paths::route_dir() else {
             return;
         };
 
         // Set the motion CSV path.
-        let csv_path = umf_dir.join(format!("{name}.csv"));
+        let csv_path = route_dir.join(format!("{name}.csv"));
         self.sim_motion_path = Some(csv_path);
 
         // Load the route geometry from the companion GeoJSON.
-        let geojson_path = umf_dir.join(format!("{name}.geojson"));
+        let geojson_path = route_dir.join(format!("{name}.geojson"));
         let Ok(text) = std::fs::read_to_string(&geojson_path) else {
             return;
         };
@@ -56,7 +56,7 @@ impl MyApp {
         }
     }
 
-    /// Loads `umf/library.json` into `self.library` (once per session).
+    /// Loads `route/library.json` into `self.library` (once per session).
     pub fn load_library(&mut self) {
         if self.library_loaded {
             return;
@@ -74,7 +74,7 @@ impl MyApp {
     pub fn load_library_route(&mut self, name: &str) {
         self.lib_route_points.clear();
 
-        let path = match crate::paths::umf_dir() {
+        let path = match crate::paths::route_dir() {
             Ok(d) => d.join(format!("{name}.geojson")),
             Err(_) => return,
         };
@@ -116,17 +116,17 @@ impl MyApp {
     /// Deletes the `CSV` and `GeoJSON` files for library entry `idx`.
     ///
     /// Missing files are silently ignored.  Returns without doing anything if
-    /// `idx` is out of range or the `umf/` directory cannot be resolved.
+    /// `idx` is out of range or the `route/` directory cannot be resolved.
     pub fn delete_library_route(&mut self, idx: usize) {
         let Some(entry) = self.library.get(idx) else {
             return;
         };
         let name = entry.name.clone();
-        let Ok(umf_dir) = crate::paths::umf_dir() else {
+        let Ok(route_dir) = crate::paths::route_dir() else {
             return;
         };
         for ext in ["csv", "geojson"] {
-            let path = umf_dir.join(format!("{name}.{ext}"));
+            let path = route_dir.join(format!("{name}.{ext}"));
             if path.exists() {
                 if let Err(e) = std::fs::remove_file(&path) {
                     log::warn!("Failed to delete {}: {e}", path.display());
@@ -135,7 +135,7 @@ impl MyApp {
         }
     }
 
-    /// Clears `library.json` and rescans `umf/` from scratch.
+    /// Clears `library.json` and rescans `route/` from scratch.
     ///
     /// Useful after deleting or renaming route files — this rebuilds the
     /// entire index rather than only appending entries that are missing.
@@ -147,18 +147,18 @@ impl MyApp {
         self.scan_library();
     }
 
-    /// Scans `umf/` for new `CSV` routes, appends them to `self.library`,
+    /// Scans `route/` for new `CSV` routes, appends them to `self.library`,
     /// and persists the result to `library.json`.
     pub fn scan_library(&mut self) {
-        let umf_dir = match crate::paths::umf_dir() {
+        let route_dir = match crate::paths::route_dir() {
             Ok(d) => d,
             Err(e) => {
-                log::warn!("Cannot determine umf dir: {e}");
+                log::warn!("Cannot determine route dir: {e}");
                 return;
             }
         };
-        let lib_path = umf_dir.join("library.json");
-        let new_entries = crate::library::scan_new_routes(&umf_dir, &self.library);
+        let lib_path = route_dir.join("library.json");
+        let new_entries = crate::library::scan_new_routes(&route_dir, &self.library);
         self.library.extend(new_entries);
         crate::library::save_library(&lib_path, &self.library);
     }
@@ -173,7 +173,7 @@ impl MyApp {
             Some(e) => e.name.clone(),
             None => return,
         };
-        let path = match crate::paths::umf_dir() {
+        let path = match crate::paths::route_dir() {
             Ok(d) => d.join(format!("{name}.geojson")),
             Err(_) => return,
         };

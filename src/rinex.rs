@@ -11,7 +11,7 @@
 //!   [`download_multi_gnss`].
 //!
 //! Compressed payloads are decompressed with gzip and written to the
-//! `Rinex_files` directory under the application data root (see
+//! `rinex` directory under the application data root (see
 //! [`crate::paths::data_root`]).
 
 use std::path::PathBuf;

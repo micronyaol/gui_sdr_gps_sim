@@ -1,4 +1,4 @@
-//! Route library — scans `umf/` for `CSV` route files and persists metadata
+//! Route library — scans `route/` for `CSV` route files and persists metadata
 //! to `library.json`.
 
 use std::path::{Path, PathBuf};
@@ -16,12 +16,12 @@ pub struct RouteEntry {
     pub velocity_kmh: f64,
 }
 
-/// Returns the path to `library.json` inside the `umf/` directory.
+/// Returns the path to `library.json` inside the `route/` directory.
 ///
 /// # Errors
-/// Propagates any error from [`crate::paths::umf_dir`].
+/// Propagates any error from [`crate::paths::route_dir`].
 pub fn library_path() -> Result<PathBuf, String> {
-    crate::paths::umf_dir().map(|d| d.join("library.json"))
+    crate::paths::route_dir().map(|d| d.join("library.json"))
 }
 
 /// Reads and deserialises `library.json`.
@@ -45,16 +45,16 @@ pub fn save_library(path: &Path, entries: &[RouteEntry]) {
     }
 }
 
-/// Scans `umf_dir` for `.csv` files whose stem is absent from `existing`,
+/// Scans `route_dir` for `.csv` files whose stem is absent from `existing`,
 /// extracts metadata from the companion `.geojson`, and returns the new entries.
-pub fn scan_new_routes(umf_dir: &Path, existing: &[RouteEntry]) -> Vec<RouteEntry> {
+pub fn scan_new_routes(route_dir: &Path, existing: &[RouteEntry]) -> Vec<RouteEntry> {
     let existing_names: std::collections::HashSet<&str> =
         existing.iter().map(|e| e.name.as_str()).collect();
 
-    let dir_iter = match std::fs::read_dir(umf_dir) {
+    let dir_iter = match std::fs::read_dir(route_dir) {
         Ok(it) => it,
         Err(e) => {
-            log::warn!("Cannot read umf dir: {e}");
+            log::warn!("Cannot read route dir: {e}");
             return Vec::new();
         }
     };
@@ -87,7 +87,7 @@ pub fn scan_new_routes(umf_dir: &Path, existing: &[RouteEntry]) -> Vec<RouteEntr
         )]
         let duration_s = csv_text.lines().filter(|l| !l.trim().is_empty()).count() as f64 * 0.1;
 
-        let geojson_path = umf_dir.join(format!("{name}.geojson"));
+        let geojson_path = route_dir.join(format!("{name}.geojson"));
         let distance_m = extract_distance(&geojson_path);
 
         let velocity_kmh = if duration_s > 0.0 {

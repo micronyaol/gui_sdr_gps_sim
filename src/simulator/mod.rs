@@ -43,3 +43,33 @@ pub fn open_file_dialog(
 
     rx
 }
+
+/// Opens a native save-file picker in a background thread so the UI stays
+/// responsive. Returns a receiver that yields the selected path or `None` if
+/// the user cancels.
+pub fn save_file_dialog(
+    title: impl Into<String>,
+    filters: &[(&'static str, &'static [&'static str])],
+    start_dir: Option<PathBuf>,
+    file_name: impl Into<String>,
+) -> mpsc::Receiver<Option<PathBuf>> {
+    let (tx, rx) = mpsc::channel();
+    let title = title.into();
+    let filters: Vec<(&'static str, &'static [&'static str])> = filters.to_vec();
+    let file_name = file_name.into();
+
+    thread::spawn(move || {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(&title)
+            .set_file_name(&file_name);
+        if let Some(dir) = start_dir {
+            dialog = dialog.set_directory(&dir);
+        }
+        for (name, exts) in filters {
+            dialog = dialog.add_filter(name, exts);
+        }
+        tx.send(dialog.save_file()).ok();
+    });
+
+    rx
+}

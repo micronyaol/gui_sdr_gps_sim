@@ -6,7 +6,7 @@
 //!
 //! The root is deliberately **not** just the process working directory.  A
 //! desktop launcher that specifies no working directory leaves the process in
-//! `C:\Windows\system32` (or `/`), where creating `Rinex_files/` fails with
+//! `C:\Windows\system32` (or `/`), where creating `rinex/` fails with
 //! "Access denied" — the app has no business writing there even when it is
 //! running elevated and the call would succeed.
 
@@ -49,13 +49,13 @@ pub fn data_root() -> Result<PathBuf, String> {
     .clone()
 }
 
-/// Returns the directory used for UMF motion files (`<data root>/umf`),
+/// Returns the directory used for route files (`<data root>/route`),
 /// creating it if it does not already exist.
 ///
 /// # Errors
 /// Returns a human-readable [`String`] if the directory cannot be created.
-pub fn umf_dir() -> Result<PathBuf, String> {
-    subdir("umf")
+pub fn route_dir() -> Result<PathBuf, String> {
+    subdir("route")
 }
 
 /// Returns the directory used for waypoint data (`<data root>/waypoint`),
@@ -68,12 +68,12 @@ pub fn waypoint_dir() -> Result<PathBuf, String> {
 }
 
 /// Returns the directory used to store RINEX navigation files
-/// (`<data root>/Rinex_files`), creating it if it does not already exist.
+/// (`<data root>/rinex`), creating it if it does not already exist.
 ///
 /// # Errors
 /// Returns a human-readable [`String`] if the directory cannot be created.
 pub fn rinex_dir() -> Result<PathBuf, String> {
-    subdir("Rinex_files")
+    subdir("rinex")
 }
 
 /// Creates and returns `<data root>/<name>`.
@@ -188,7 +188,7 @@ fn is_writable(dir: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{candidates, is_system_dir, is_writable, umf_dir};
+    use super::{candidates, is_system_dir, is_writable, rinex_dir, route_dir};
     use std::path::Path;
 
     #[test]
@@ -204,9 +204,16 @@ mod tests {
 
     #[test]
     fn subdirectories_resolve_and_are_created() {
-        let dir = umf_dir().expect("a writable data root");
+        let dir = route_dir().expect("a writable data root");
         assert!(dir.is_dir());
-        assert!(dir.ends_with("umf"));
+        assert!(dir.ends_with("route"));
+    }
+
+    #[test]
+    fn rinex_directory_resolves_and_is_created() {
+        let dir = rinex_dir().expect("a writable data root");
+        assert!(dir.is_dir());
+        assert!(dir.ends_with("rinex"));
     }
 
     #[test]

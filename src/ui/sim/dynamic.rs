@@ -119,7 +119,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                     "Выберите файл маршрута (CSV, координаты ECEF)",
                 ),
                 &[(tr(ui, "CSV files", "Файлы CSV"), &["csv"])],
-                crate::paths::umf_dir().ok(),
+                crate::paths::route_dir().ok(),
             ));
         }
     });
