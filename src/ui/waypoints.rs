@@ -48,7 +48,7 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
             }
             ensure_wp_map_tiles(app, ui.ctx());
             show_wp_map_widget(
-                &mut app.wp_map_tiles,
+                &mut app.map_tiles,
                 &mut app.wp_map_memory,
                 &mut app.wp_map_clicked,
                 &markers,
@@ -123,8 +123,8 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
 
 /// Lazily initialises the HTTP tile fetcher for the waypoint-manager map.
 pub(crate) fn ensure_wp_map_tiles(app: &mut MyApp, ctx: &egui::Context) {
-    if app.wp_map_tiles.is_none() {
-        app.wp_map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
+    if app.map_tiles.is_none() {
+        app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
     }
 }
 

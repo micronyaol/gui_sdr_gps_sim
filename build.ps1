@@ -52,6 +52,51 @@ try {
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
+
+    # Keep the full offline map cached in ./map, but ship only its global
+    # overview (zoom 0-4) next to the executable.
+    $mapSource = Join-Path $PSScriptRoot 'map'
+    if (-not (Test-Path (Join-Path $mapSource 'complete.stamp'))) {
+        Write-Host 'Downloading the offline base map (first build only)...'
+        $download = Start-Process -FilePath $outputPath -ArgumentList '--download-map' `
+            -WorkingDirectory $PSScriptRoot -Wait -NoNewWindow -PassThru
+        if ($download.ExitCode -ne 0) {
+            Write-Warning 'Offline base map download failed; this build ships without it.'
+        }
+    }
+    if (Test-Path (Join-Path $mapSource 'complete.stamp')) {
+        $outputDir = Split-Path $outputPath
+        $mapOutput = Join-Path $outputDir 'map'
+        $mapStage = Join-Path $outputDir 'map-overview-stage'
+        if (Test-Path $mapStage) {
+            Remove-Item -LiteralPath $mapStage -Recurse -Force
+        }
+        New-Item -ItemType Directory -Path $mapStage | Out-Null
+        for ($zoom = 0; $zoom -le 4; $zoom++) {
+            $sourceZoom = Join-Path $mapSource $zoom
+            if (Test-Path $sourceZoom) {
+                $stageZoom = Join-Path $mapStage $zoom
+                robocopy $sourceZoom $stageZoom /E /COPY:DAT /NJH /NJS /NP /NFL /NDL | Out-Null
+                if ($LASTEXITCODE -ge 8) {
+                    throw "Copying map zoom $zoom failed (robocopy exit code $LASTEXITCODE)."
+                }
+            }
+        }
+        robocopy $mapSource $mapStage 'complete.stamp' /COPY:DAT /NJH /NJS /NP /NFL /NDL | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            throw "Copying the offline map stamp failed (robocopy exit code $LASTEXITCODE)."
+        }
+        if (Test-Path $mapOutput) {
+            Remove-Item -LiteralPath $mapOutput -Recurse -Force
+        }
+        Move-Item -LiteralPath $mapStage -Destination $mapOutput
+    }
+    else {
+        $mapOutput = Join-Path (Split-Path $outputPath) 'map'
+        if (Test-Path $mapOutput) {
+            Remove-Item -LiteralPath $mapOutput -Recurse -Force
+        }
+    }
     Write-Host "Built $BuildProfile version ${version}: $outputPath"
 }
 finally {

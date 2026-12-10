@@ -181,14 +181,12 @@ fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
             }
         }
 
-        if app.sim_interactive_map_tiles.is_none() {
-            app.sim_interactive_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+        if app.map_tiles.is_none() {
+            app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
         }
 
         let map = Map::new(
-            app.sim_interactive_map_tiles
-                .as_mut()
-                .map(|t| t as &mut dyn walkers::Tiles),
+            app.map_tiles.as_mut().map(|t| t as &mut dyn walkers::Tiles),
             &mut app.sim_interactive_map_memory,
             center_pos,
         )

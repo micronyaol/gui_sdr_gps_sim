@@ -50,8 +50,8 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
             &mut (app, &mut actions),
             |state, ui| {
                 let app = &mut *state.0;
-                if app.lib_edit_map_tiles.is_none() {
-                    app.lib_edit_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+                if app.map_tiles.is_none() {
+                    app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
                 }
                 let center = app
                     .lib_edit_points
@@ -59,9 +59,7 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
                     .copied()
                     .unwrap_or_else(|| lat_lon(52.37308687621991, 4.893432625781817));
                 let map = Map::new(
-                    app.lib_edit_map_tiles
-                        .as_mut()
-                        .map(|t| t as &mut dyn walkers::Tiles),
+                    app.map_tiles.as_mut().map(|t| t as &mut dyn walkers::Tiles),
                     &mut app.lib_edit_map_memory,
                     center,
                 )
@@ -140,15 +138,13 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
         &mut (app, &mut actions),
         |state, ui| {
             let app = &mut *state.0;
-            if app.lib_map_tiles.is_none() {
-                app.lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+            if app.map_tiles.is_none() {
+                app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
             }
 
             let points: Vec<walkers::Position> = app.lib_route_points.clone();
             let map = walkers::Map::new(
-                app.lib_map_tiles
-                    .as_mut()
-                    .map(|t| t as &mut dyn walkers::Tiles),
+                app.map_tiles.as_mut().map(|t| t as &mut dyn walkers::Tiles),
                 &mut app.lib_map_memory,
                 lat_lon(52.37308687621991, 4.893432625781817),
             )

@@ -52,19 +52,16 @@ fn show_dynamic_map(app: &mut MyApp, ui: &mut egui::Ui) {
             }
         }
 
-        if app.sim_lib_map_tiles.is_none() {
-            app.sim_lib_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+        if app.map_tiles.is_none() {
+            app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
         }
 
-        let route_pts: Vec<walkers::Position> = app.sim_lib_route_points.clone();
         let marker_pts: Vec<(walkers::Position, egui::Color32)> = current_pos
             .map(|p| vec![(p, egui::Color32::from_rgb(0, 180, 255))])
             .unwrap_or_default();
 
         let map = Map::new(
-            app.sim_lib_map_tiles
-                .as_mut()
-                .map(|t| t as &mut dyn walkers::Tiles),
+            app.map_tiles.as_mut().map(|t| t as &mut dyn walkers::Tiles),
             &mut app.sim_lib_map_memory,
             app.sim_lib_route_points
                 .first()
@@ -74,7 +71,9 @@ fn show_dynamic_map(app: &mut MyApp, ui: &mut egui::Ui) {
         .zoom_gesture(true)
         .zoom_with_ctrl(false)
         .panning(false)
-        .with_plugin(RouteLinePlugin { points: &route_pts })
+        .with_plugin(RouteLinePlugin {
+            points: &app.sim_lib_route_points,
+        })
         .with_plugin(WaypointMarkerPlugin {
             markers: &marker_pts,
         });

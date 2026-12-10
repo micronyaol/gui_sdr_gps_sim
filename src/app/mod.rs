@@ -47,9 +47,14 @@ where
 
 fn default_map_memory() -> walkers::MapMemory {
     let mut memory = walkers::MapMemory::default();
-    memory.set_zoom(10.0).expect("valid default map zoom");
+    memory
+        .set_zoom(DEFAULT_MAP_ZOOM)
+        .expect("valid default map zoom");
     memory
 }
+
+const DEFAULT_MAP_ZOOM: f64 = 10.0;
+const INITIAL_WORLD_MAP_ZOOM: f64 = 1.0;
 
 fn deserialize_brouter_profile<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
@@ -174,7 +179,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub velocity: String,
 
-    /// HTTP tile fetcher for the OSM map widget (not persisted).
+    /// Shared tile fetcher/cache used by the currently rendered map.
     #[serde(skip)]
     pub map_tiles: Option<walkers::HttpTiles>,
     /// Map pan/zoom state (not persisted).
@@ -184,9 +189,6 @@ pub struct MyApp {
     #[serde(skip)]
     pub map_clicked: Option<crate::map_plugin::ClickResult>,
 
-    /// HTTP tile fetcher for the waypoint-manager map (not persisted).
-    #[serde(skip)]
-    pub wp_map_tiles: Option<walkers::HttpTiles>,
     /// Map pan/zoom state for the waypoint manager (not persisted).
     #[serde(skip, default = "default_map_memory")]
     pub wp_map_memory: walkers::MapMemory,
@@ -344,6 +346,26 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_rinex_progress: Option<f32>,
 
+    /// Receives progress of a background offline-map download (not persisted).
+    #[serde(skip)]
+    pub(crate) map_download: Option<mpsc::Receiver<crate::offline_map::MapDownloadEvent>>,
+
+    /// Fraction of offline-map tiles downloaded (not persisted).
+    #[serde(skip)]
+    pub(crate) map_progress: Option<f32>,
+
+    /// Error from the last offline-map download (not persisted).
+    #[serde(skip)]
+    pub(crate) map_error: Option<UiError>,
+
+    /// The offline map is older than six months (not persisted).
+    #[serde(skip)]
+    pub(crate) map_stale: bool,
+
+    /// The startup check for a missing offline map has run (not persisted).
+    #[serde(skip)]
+    pub(crate) map_startup_checked: bool,
+
     // ── Static GPS Simulator ───────────────────────────────────────────────────
     /// Legacy saved selection, used only when migrating old settings.
     #[serde(skip_serializing)]
@@ -404,10 +426,6 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_interactive_istate: std::sync::Arc<std::sync::Mutex<crate::gps_sim::InteractiveState>>,
 
-    /// HTTP tile fetcher for the interactive-tab map (not persisted).
-    #[serde(skip)]
-    pub sim_interactive_map_tiles: Option<walkers::HttpTiles>,
-
     /// Pan/zoom state for the interactive-tab map.
     #[serde(serialize_with = "serialize_map_memory")]
     pub sim_interactive_map_memory: walkers::MapMemory,
@@ -456,10 +474,6 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_static_wp_selected_row: Option<usize>,
 
-    /// HTTP tile fetcher for the static-tab waypoint map (not persisted).
-    #[serde(skip)]
-    pub sim_static_map_tiles: Option<walkers::HttpTiles>,
-
     /// Pan/zoom state for the static-tab waypoint map.
     #[serde(serialize_with = "serialize_map_memory")]
     pub sim_static_map_memory: walkers::MapMemory,
@@ -475,9 +489,6 @@ pub struct MyApp {
     /// Route points loaded from the selected entry's `GeoJSON` file (not persisted).
     #[serde(skip)]
     pub sim_lib_route_points: Vec<walkers::Position>,
-    /// HTTP tile fetcher for the Dynamic Mode route-preview map (not persisted).
-    #[serde(skip)]
-    pub sim_lib_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the Dynamic Mode route-preview map (not persisted).
     #[serde(skip, default = "default_map_memory")]
     pub sim_lib_map_memory: walkers::MapMemory,
@@ -495,9 +506,6 @@ pub struct MyApp {
     /// Route points of the currently selected library entry (not persisted).
     #[serde(skip)]
     pub lib_route_points: Vec<walkers::Position>,
-    /// HTTP tile fetcher for the library map (not persisted).
-    #[serde(skip)]
-    pub lib_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the library map (not persisted).
     #[serde(skip, default = "default_map_memory")]
     pub lib_map_memory: walkers::MapMemory,
@@ -509,9 +517,6 @@ pub struct MyApp {
     /// Editable copy of the selected route's waypoints (not persisted).
     #[serde(skip)]
     pub lib_edit_points: Vec<walkers::Position>,
-    /// HTTP tile fetcher for the route editor map (not persisted).
-    #[serde(skip)]
-    pub lib_edit_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the route editor map (not persisted).
     #[serde(skip, default = "default_map_memory")]
     pub lib_edit_map_memory: walkers::MapMemory,
@@ -520,9 +525,6 @@ pub struct MyApp {
     /// Polyline points added by clicking on the draw-route map (not persisted).
     #[serde(skip)]
     pub draw_route_points: Vec<walkers::Position>,
-    /// HTTP tile fetcher for the draw-route map (not persisted).
-    #[serde(skip)]
-    pub draw_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the draw-route map (not persisted).
     #[serde(skip, default = "default_map_memory")]
     pub draw_map_memory: walkers::MapMemory,
@@ -579,7 +581,6 @@ impl Default for MyApp {
             map_tiles: None,
             map_memory: default_map_memory(),
             map_clicked: None,
-            wp_map_tiles: None,
             wp_map_memory: default_map_memory(),
             wp_map_clicked: None,
             wp_selected_row: None,
@@ -629,6 +630,11 @@ impl Default for MyApp {
             sim_rinex_download: None,
             sim_rinex_dl_error: None,
             sim_rinex_progress: None,
+            map_download: None,
+            map_progress: None,
+            map_error: None,
+            map_stale: false,
+            map_startup_checked: false,
             sim_static_rinex_path: None,
             sim_static_lat: String::new(),
             sim_static_lon: String::new(),
@@ -653,7 +659,6 @@ impl Default for MyApp {
             sim_interactive_istate: std::sync::Arc::new(std::sync::Mutex::new(
                 crate::gps_sim::InteractiveState::default(),
             )),
-            sim_interactive_map_tiles: None,
             sim_interactive_map_memory: default_map_memory(),
             sim_interactive_map_clicked: None,
             sim_interactive_map_target: None,
@@ -668,25 +673,20 @@ impl Default for MyApp {
             sim_tcp_port: 4567,
             sim_use_galileo: false,
             sim_static_wp_selected_row: None,
-            sim_static_map_tiles: None,
             sim_static_map_memory: default_map_memory(),
             sim_static_map_clicked: None,
             sim_lib_selected_row: None,
             sim_lib_route_points: Vec::new(),
-            sim_lib_map_tiles: None,
             sim_lib_map_memory: default_map_memory(),
             library: Vec::new(),
             library_loaded: false,
             library_selected_row: None,
             lib_route_points: Vec::new(),
-            lib_map_tiles: None,
             lib_map_memory: default_map_memory(),
             lib_edit_entry_idx: None,
             lib_edit_points: Vec::new(),
-            lib_edit_map_tiles: None,
             lib_edit_map_memory: default_map_memory(),
             draw_route_points: Vec::new(),
-            draw_map_tiles: None,
             draw_map_memory: default_map_memory(),
             draw_map_clicked: None,
             draw_route_status: None,
@@ -743,6 +743,7 @@ impl MyApp {
             app.initial_map_lookup_pending = true;
         }
         if app.initial_map_lookup_pending {
+            app.initialize_world_map_view();
             let (tx, rx) = mpsc::channel();
             let ctx = cc.egui_ctx.clone();
             app.rt.spawn(async move {
@@ -770,6 +771,61 @@ impl MyApp {
         let current_mode = app.current_mode;
         crate::ui::chrome::navigate(&mut app, current_mode);
         app
+    }
+
+    /// Starts downloading (or refreshing) the offline base map around the
+    /// current map view.
+    pub(crate) fn download_offline_map(&mut self, refresh: bool, automatic: bool) {
+        let center = if automatic
+            && self.initial_map_lookup_pending
+            && self.initial_map_location.is_none()
+        {
+            None
+        } else {
+            [&self.sim_static_map_memory, &self.map_memory]
+                .into_iter()
+                .find_map(walkers::MapMemory::detached)
+                .map(|position| (position.y(), position.x()))
+                .or(self.initial_map_location)
+        };
+        self.map_error = None;
+        self.map_progress = None;
+        self.map_download = Some(crate::offline_map::start_download(
+            center, refresh, automatic,
+        ));
+    }
+
+    pub(crate) fn initialize_world_map_view(&mut self) {
+        let world_center = walkers::lat_lon(0.0, 0.0);
+        for memory in [
+            &mut self.map_memory,
+            &mut self.wp_map_memory,
+            &mut self.draw_map_memory,
+            &mut self.lib_map_memory,
+            &mut self.lib_edit_map_memory,
+            &mut self.sim_lib_map_memory,
+            &mut self.sim_static_map_memory,
+            &mut self.sim_interactive_map_memory,
+        ] {
+            memory.center_at(world_center);
+            memory.set_zoom(INITIAL_WORLD_MAP_ZOOM).unwrap_or_default();
+        }
+    }
+
+    pub(crate) fn initialize_lookup_map_view(&mut self, position: walkers::Position) {
+        for memory in [
+            &mut self.map_memory,
+            &mut self.wp_map_memory,
+            &mut self.draw_map_memory,
+            &mut self.lib_map_memory,
+            &mut self.lib_edit_map_memory,
+            &mut self.sim_lib_map_memory,
+            &mut self.sim_static_map_memory,
+            &mut self.sim_interactive_map_memory,
+        ] {
+            memory.center_at(position);
+            memory.set_zoom(DEFAULT_MAP_ZOOM).unwrap_or_default();
+        }
     }
 
     pub(crate) fn initialize_map_centers(
@@ -1144,5 +1200,37 @@ mod tests {
         );
         assert_eq!(restored.sim_interactive_map_memory.zoom(), 9.0);
         Ok(())
+    }
+
+    #[test]
+    fn world_map_fallback_centers_all_maps_at_world_zoom() {
+        let mut app = MyApp::default();
+        app.initialize_world_map_view();
+        for memory in [
+            &app.map_memory,
+            &app.wp_map_memory,
+            &app.draw_map_memory,
+            &app.lib_map_memory,
+            &app.lib_edit_map_memory,
+            &app.sim_lib_map_memory,
+            &app.sim_static_map_memory,
+            &app.sim_interactive_map_memory,
+        ] {
+            let center = memory.detached().expect("world view has a center");
+            assert_eq!(center.x(), 0.0);
+            assert_eq!(center.y(), 0.0);
+            assert_eq!(memory.zoom(), super::INITIAL_WORLD_MAP_ZOOM);
+        }
+    }
+
+    #[test]
+    fn location_lookup_view_uses_detected_location_and_default_zoom() {
+        let mut app = MyApp::default();
+        let position = walkers::lat_lon(52.52, 13.405);
+        app.initialize_lookup_map_view(position);
+        let center = app.map_memory.detached().expect("map has a center");
+        approx::assert_abs_diff_eq!(center.x(), position.x(), epsilon = 1e-9);
+        approx::assert_abs_diff_eq!(center.y(), position.y(), epsilon = 1e-9);
+        assert_eq!(app.map_memory.zoom(), super::DEFAULT_MAP_ZOOM);
     }
 }

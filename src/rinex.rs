@@ -52,9 +52,8 @@ impl RinexSource {
             Self::CddisHttps => CDDIS_HTTPS_URL,
             Self::BkgMerged => BKG_BRDC_URL,
             Self::Ibge => IBGE_URL,
-            Self::BkgStation => BKG_OBS_URL,
+            Self::BkgStation | Self::BkgGpsStations => BKG_OBS_URL,
             Self::SopacGps => SOPAC_URL,
-            Self::BkgGpsStations => BKG_OBS_URL,
         }
     }
 }

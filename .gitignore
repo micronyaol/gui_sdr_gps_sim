@@ -16,6 +16,7 @@ target_wasm
 /route/
 /waypoint/
 /rinex/
+/map/
 
 # raw IQ captures — large binaries, regenerate with examples/gen_iq.rs or hackrf_transfer
 *.iq

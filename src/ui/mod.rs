@@ -54,7 +54,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
             Ok(Ok((lat, lon))) => {
                 app.initial_map_location = Some((lat, lon));
                 app.initial_map_lookup_pending = false;
-                app.initialize_map_centers(walkers::lat_lon(lat, lon), true);
+                app.initialize_lookup_map_view(walkers::lat_lon(lat, lon));
                 app.location_lookup = None;
             }
             Ok(Err(error)) => {
@@ -63,6 +63,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                     "Could not determine the initial map location from IP.",
                     "Не удалось определить начальное положение карты по IP.",
                 ));
+                app.initialize_world_map_view();
                 app.location_lookup = None;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -71,9 +72,17 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                     "IP location lookup stopped unexpectedly.",
                     "Определение местоположения по IP неожиданно остановлено.",
                 ));
+                app.initialize_world_map_view();
                 app.location_lookup = None;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+    if !app.map_startup_checked && app.location_lookup.is_none() {
+        app.map_startup_checked = true;
+        app.map_stale = crate::offline_map::is_stale();
+        if crate::offline_map::downloaded_at().is_none() && app.map_download.is_none() {
+            app.download_offline_map(false, true);
         }
     }
     // Poll the background pipeline task for a finished result.
@@ -214,6 +223,8 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 
+    poll_map_download(app, ctx);
+
     if let Some(rx) = &app.sim_rinex_analysis {
         match rx.try_recv() {
             Ok(Ok(selection)) => {
@@ -312,6 +323,47 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     show_central_panel(app, ctx);
 }
 
+fn poll_map_download(app: &mut MyApp, ctx: &egui::Context) {
+    use crate::offline_map::MapDownloadEvent;
+
+    let Some(rx) = &app.map_download else {
+        return;
+    };
+    let mut finished = None;
+    loop {
+        match rx.try_recv() {
+            Ok(MapDownloadEvent::Progress { done, total }) => {
+                app.map_progress =
+                    (total > 0).then(|| (done as f32 / total as f32).clamp(0.0, 1.0));
+            }
+            Ok(MapDownloadEvent::Finished(result)) => {
+                finished = Some(result);
+                break;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                finished = Some(Err("Map download stopped unexpectedly".to_owned()));
+                break;
+            }
+        }
+    }
+    if let Some(result) = finished {
+        app.map_download = None;
+        app.map_progress = None;
+        app.map_stale = crate::offline_map::is_stale();
+        if let Err(error) = result {
+            app.map_error = Some(UiError::diagnostic(error, "Не удалось скачать карту"));
+        }
+        ctx.request_repaint();
+    } else {
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "status bar lays out RINEX, map and simulator status in one closure"
+)]
 fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
     egui::TopBottomPanel::bottom("app_status_bar")
         .resizable(false)
@@ -344,6 +396,13 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         );
                         has_status = true;
                     }
+                    if let Some(error) = &app.map_error {
+                        if has_status {
+                            ui.separator();
+                        }
+                        ui.colored_label(egui::Color32::RED, format!("Map: {}", error.text(lang)));
+                        has_status = true;
+                    }
                     if let Some(error) = &app.draw_route_status {
                         if has_status {
                             ui.separator();
@@ -365,8 +424,8 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                     }
                 });
                 right.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut has_status = false;
-                    if app.sim_rinex_stale == Some(true) {
+                    let mut has_status = app.sim_rinex_stale == Some(true);
+                    if has_status {
                         let running = app.sim_thread.is_some()
                             || app.sim_static_thread.is_some()
                             || app.sim_interactive_thread.is_some();
@@ -418,6 +477,38 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         ));
                         has_status = true;
                     }
+                    if app.map_stale && app.map_download.is_none() {
+                        if ui.button(tr(ui, "Update map", "Обновить карту")).clicked()
+                        {
+                            app.download_offline_map(true, false);
+                        }
+                        ui.colored_label(
+                            egui::Color32::GOLD,
+                            tr(
+                                ui,
+                                "Offline map is over 6 months old",
+                                "Офлайн-карта старше 6 месяцев",
+                            ),
+                        );
+                        has_status = true;
+                    }
+                    if app.map_download.is_some() {
+                        if has_status {
+                            ui.separator();
+                        }
+                        if let Some(progress) = app.map_progress {
+                            ui.add(
+                                egui::ProgressBar::new(progress)
+                                    .desired_width(100.0)
+                                    .show_percentage(),
+                            );
+                        } else {
+                            ui.label(tr(ui, "Downloading…", "Загрузка…"));
+                        }
+                        // Right-to-left layout: added last, shown to the left of the bar.
+                        ui.label(tr(ui, "Downloading offline map:", "Загрузка офлайн-карты:"));
+                        has_status = true;
+                    }
                     if !has_status {
                         ui.weak(tr(ui, "Ready", "Готово"));
                     }
@@ -436,12 +527,5 @@ fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
     });
     if changed {
         app.map_tiles = None;
-        app.draw_map_tiles = None;
-        app.wp_map_tiles = None;
-        app.lib_map_tiles = None;
-        app.lib_edit_map_tiles = None;
-        app.sim_static_map_tiles = None;
-        app.sim_lib_map_tiles = None;
-        app.sim_interactive_map_tiles = None;
     }
 }

@@ -158,8 +158,8 @@ pub(crate) fn show_map_click_popup(
 
 /// Lazily initialises the HTTP tile fetcher for the draw-route map.
 pub(crate) fn ensure_draw_map_tiles(app: &mut MyApp, ctx: &egui::Context) {
-    if app.draw_map_tiles.is_none() {
-        app.draw_map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
+    if app.map_tiles.is_none() {
+        app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ctx));
     }
 }
 
@@ -254,7 +254,7 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
             let points: Vec<walkers::Position> = app.draw_route_points.clone();
 
             show_draw_map_widget(
-                &mut app.draw_map_tiles,
+                &mut app.map_tiles,
                 &mut app.draw_map_memory,
                 &mut app.draw_map_clicked,
                 &points,

@@ -60,6 +60,32 @@ trap - EXIT
 
 if [[ "$profile" == "release" ]]; then
     cargo build --release
+    output_dir="target/release"
 else
     cargo build
+    output_dir="target/debug"
+fi
+
+# Keep the full offline map cached in ./map, but ship only its global
+# overview (zoom 0-4) next to the executable.
+if [[ ! -f map/complete.stamp ]]; then
+    echo "Downloading the offline base map (first build only)..."
+    "$output_dir/gui_sdr_gps_sim" --download-map \
+        || echo "Warning: offline base map download failed; this build ships without it." >&2
+fi
+if [[ -f map/complete.stamp ]]; then
+    map_stage="$output_dir/map-overview-stage"
+    map_output="$output_dir/map"
+    rm -rf "$map_stage"
+    mkdir -p "$map_stage"
+    for zoom in 0 1 2 3 4; do
+        if [[ -d "map/$zoom" ]]; then
+            cp -a "map/$zoom" "$map_stage/$zoom"
+        fi
+    done
+    cp -p map/complete.stamp "$map_stage/complete.stamp"
+    rm -rf "$map_output"
+    mv "$map_stage" "$map_output"
+else
+    rm -rf "$output_dir/map"
 fi

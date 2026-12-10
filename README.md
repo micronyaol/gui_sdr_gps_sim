@@ -141,7 +141,29 @@ Rust 1.88 is selected automatically from the `rust-toolchain` file.
 ## Where files are stored
 
 Routes, waypoints and downloaded RINEX files live in three folders — `route/`,
-`waypoint/` and `rinex/` — under a single **data directory**. The app
+`waypoint/` and `rinex/` — under a single **data directory**.
+
+**Offline base map:** vector tiles are stored in `map/` (data directory) and
+served by a loopback server, falling back to online OpenFreeMap. On first run
+with internet the app downloads a world overview (zoom ≤ 4) plus the area around
+the map view (zoom ≤ 12, about 94 MB), showing progress in the status bar; a
+warning appears when the map is over 6 months old (Settings → Offline base map
+updates it). Builds (`build.ps1` / `build.sh`) download the map once into the
+repo's `map/` folder but ship only the global overview (zoom 0–4) beside the
+executable; regional detail is not bundled. The app also reads `<exe dir>/map`.
+The map uses a higher-contrast light/dark palette that distinguishes land,
+water, roads and boundaries more clearly. Country labels remain visible, while
+state, city and town names appear progressively as you zoom in. Road, water and
+POI text labels are omitted to keep the view uncluttered. On first launch the
+app shows the global view while IP-based location is looked up; if lookup fails,
+it keeps that view and retries on the next launch.
+Map views reuse a single tile fetcher/cache to reduce memory use and avoid
+decoding the same tiles separately for each page.
+Large route overlays discard subpixel vertices and draw as a single path to
+keep map rendering responsive.
+`gui_sdr_gps_sim --download-map [LAT LON]` downloads it headlessly.
+
+The app
 picks the first of these it can actually write to, and logs the choice at
 start-up (`RUST_LOG=info`):
 
@@ -561,6 +583,8 @@ gui_sdr_gps_sim/
 │   │   ├── library.rs       Route Library page
 │   │   └── sim/             GPS Simulator page (dynamic/fixed/interactive/settings)
 │   ├── map_plugin.rs        Map plugins (markers, route lines, editor)
+│   ├── offline_map.rs       Offline OpenFreeMap tiles: local server, downloader, staleness check
+│   ├── portable.rs          Portable-mode settings location (app.ron next to the exe)
 │   ├── simulator/
 │   │   ├── mod.rs           Public simulator API
 │   │   ├── state.rs         SimSettings, SimState, SimStatus, SimOutputType
@@ -598,6 +622,7 @@ gui_sdr_gps_sim/
 ├── route/                   Generated route CSVs, GeoJSON, library.json  (data dir)
 ├── waypoint/                Saved waypoints                              (data dir)
 ├── rinex/                   Downloaded RINEX navigation files            (data dir)
+├── map/                     Offline OpenFreeMap cache (git-ignored; builds ship only zoom 0-4)
 ├── rust-toolchain           Pins Rust 1.88
 ├── CHANGELOG.md             Release history
 └── check.sh                 Local CI script
@@ -635,6 +660,10 @@ build component.
 Cargo stores that component as SemVer build metadata, so `1.1.3+1` represents
 the four-part display version `1.1.3.1`. The scripts require the complete Git
 history. Plain `cargo build` and `cargo run` do not increment the version.
+The scripts also ship the offline base map: it is downloaded once into `map/`
+(git-ignored) and mirrored to `target/<profile>/map` on every build.
+Before a Windows dev build, close the app if `target\debug\gui_sdr_gps_sim.exe`
+is running; Windows locks the executable and prevents Cargo from replacing it.
 Rust and the MSVC C++ build tools are required on Windows.
 
 Maps use OpenStreetMap tiles in light mode and keyless OpenFreeMap tiles based on
@@ -647,6 +676,8 @@ the application restarts.
 ## Contributing
 
 Contributions of any kind are welcome — bug reports, hardware compatibility reports, feature suggestions, code, documentation, and GNU Radio flow graphs.
+
+Every change must be covered by unit tests, and `cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::all` and `cargo test --workspace --all-targets --all-features` must pass before it is committed.
 
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Key points:
 

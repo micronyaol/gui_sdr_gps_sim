@@ -49,6 +49,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                 }
             }
         }
+        show_offline_map_controls(app, ui);
     });
     ui.add_space(8.0);
 
@@ -536,6 +537,31 @@ fn show_rinex_file_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 )],
                 crate::rinex::rinex_dir().ok(),
             ));
+        }
+    });
+}
+
+fn show_offline_map_controls(app: &mut MyApp, ui: &mut egui::Ui) {
+    let busy = app.map_download.is_some();
+    let downloaded = crate::offline_map::downloaded_at();
+    ui.horizontal(|ui| {
+        ui.label(tr(ui, "Offline base map:", "Офлайн-карта:"))
+            .on_hover_text(tr(
+                ui,
+                "Downloads a small OpenStreetMap base map (world overview plus about 100 km around the current map view) so maps work without internet.",
+                "Скачивает небольшую базовую карту OpenStreetMap (обзор мира и около 100 км вокруг текущего вида карты) для работы без интернета.",
+            ));
+        let label = match (busy, downloaded) {
+            (true, _) => tr(ui, "Downloading…", "Загрузка…"),
+            (false, Some(_)) => tr(ui, "Update map", "Обновить карту"),
+            (false, None) => tr(ui, "Download map", "Скачать карту"),
+        };
+        if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
+            app.download_offline_map(downloaded.is_some(), false);
+        }
+        if let Some(time) = downloaded {
+            let time: chrono::DateTime<chrono::Local> = time.into();
+            ui.weak(time.format("%Y-%m-%d").to_string());
         }
     });
 }

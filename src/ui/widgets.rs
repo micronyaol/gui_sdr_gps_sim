@@ -23,12 +23,20 @@ pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {
     } else {
         light_map_style()
     };
-    walkers::HttpTiles::with_options_and_style(
-        walkers::sources::OpenFreeMap,
-        walkers::HttpOptions::default(),
-        style,
-        ctx.clone(),
-    )
+    match crate::offline_map::LocalFirstSource::new() {
+        Some(source) => walkers::HttpTiles::with_options_and_style(
+            source,
+            walkers::HttpOptions::default(),
+            style,
+            ctx.clone(),
+        ),
+        None => walkers::HttpTiles::with_options_and_style(
+            crate::offline_map::OnlineOpenFreeMap,
+            walkers::HttpOptions::default(),
+            style,
+            ctx.clone(),
+        ),
+    }
 }
 
 pub(crate) fn map_split<T>(
@@ -68,16 +76,20 @@ pub(crate) fn map_split<T>(
 fn dark_map_style() -> walkers::Style {
     serde_json::from_str(
         r##"{"layers":[
-          {"type":"background","paint":{"background-color":"#20242a"}},
-          {"type":"fill","source-layer":"landcover","paint":{"fill-color":"#303a32"}},
-          {"type":"fill","source-layer":"landuse","paint":{"fill-color":"#303731"}},
-          {"type":"fill","source-layer":"water","paint":{"fill-color":"#172d3a"}},
-          {"type":"line","source-layer":"waterway","paint":{"line-color":"#315263","line-width":1}},
-          {"type":"fill","source-layer":"building","paint":{"fill-color":"#43464b"}},
-          {"type":"line","source-layer":"transportation","paint":{"line-color":"#777779","line-width":1}},
-          {"type":"line","source-layer":"boundary","paint":{"line-color":"#595f68","line-width":1}},
-          {"type":"symbol","source-layer":"place","layout":{"text-field":["get","name"],"text-size":12},"paint":{"text-color":"#eeeeee"}},
-          {"type":"symbol","source-layer":"transportation_name","layout":{"text-field":["get","name"],"text-size":10},"paint":{"text-color":"#dddddd"}}
+          {"type":"background","paint":{"background-color":"#171c22"}},
+          {"type":"fill","source-layer":"landcover","paint":{"fill-color":"#2b4934"}},
+          {"type":"fill","source-layer":"landuse","paint":{"fill-color":"#42473d"}},
+          {"type":"fill","source-layer":"water","paint":{"fill-color":"#123b54"}},
+          {"type":"line","source-layer":"waterway","paint":{"line-color":"#317e9f","line-width":1.4}},
+          {"type":"fill","source-layer":"building","paint":{"fill-color":"#535b63"}},
+          {"type":"line","source-layer":"boundary","paint":{"line-color":"#848e98","line-width":1}},
+          {"type":"line","source-layer":"transportation","filter":["in","class","motorway","trunk","primary"],"paint":{"line-color":"#e2a565","line-width":2.2}},
+          {"type":"line","source-layer":"transportation","filter":["in","class","secondary","tertiary"],"paint":{"line-color":"#c0a57b","line-width":1.6}},
+          {"type":"line","source-layer":"transportation","filter":["in","class","minor","service","track"],"paint":{"line-color":"#8c939a","line-width":1}},
+          {"type":"symbol","source-layer":"place","filter":["==","class","country"],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":12},"paint":{"text-color":"#eeeeee"}},
+          {"type":"symbol","source-layer":"place","filter":["all",["==","class","state"],[">=",["zoom"],5]],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":11},"paint":{"text-color":"#dddddd"}},
+          {"type":"symbol","source-layer":"place","filter":["all",["==","class","city"],[">=",["zoom"],6]],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":10},"paint":{"text-color":"#eeeeee"}},
+          {"type":"symbol","source-layer":"place","filter":["all",["==","class","town"],[">=",["zoom"],9]],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":9},"paint":{"text-color":"#dddddd"}}
         ]}"##,
     )
     .expect("embedded dark map style must be valid")
@@ -86,16 +98,20 @@ fn dark_map_style() -> walkers::Style {
 fn light_map_style() -> walkers::Style {
     serde_json::from_str(
         r##"{"layers":[
-          {"type":"background","paint":{"background-color":"#f4f1e8"}},
-          {"type":"fill","source-layer":"landcover","paint":{"fill-color":"#e6eadf"}},
-          {"type":"fill","source-layer":"landuse","paint":{"fill-color":"#e9eadf"}},
-          {"type":"fill","source-layer":"water","paint":{"fill-color":"#b9dbe8"}},
-          {"type":"line","source-layer":"waterway","paint":{"line-color":"#8fc5d8","line-width":1}},
-          {"type":"fill","source-layer":"building","paint":{"fill-color":"#d6d3cc"}},
-          {"type":"line","source-layer":"transportation","paint":{"line-color":"#b6aaa0","line-width":1}},
-          {"type":"line","source-layer":"boundary","paint":{"line-color":"#a8a39a","line-width":1}},
-          {"type":"symbol","source-layer":"place","layout":{"text-field":["get","name"],"text-size":12},"paint":{"text-color":"#343a40"}},
-          {"type":"symbol","source-layer":"transportation_name","layout":{"text-field":["get","name"],"text-size":10},"paint":{"text-color":"#4a4a4a"}}
+          {"type":"background","paint":{"background-color":"#f6f3eb"}},
+          {"type":"fill","source-layer":"landcover","paint":{"fill-color":"#d6e8cd"}},
+          {"type":"fill","source-layer":"landuse","paint":{"fill-color":"#ece5d6"}},
+          {"type":"fill","source-layer":"water","paint":{"fill-color":"#a9d8e9"}},
+          {"type":"line","source-layer":"waterway","paint":{"line-color":"#4d9bb8","line-width":1.4}},
+          {"type":"fill","source-layer":"building","paint":{"fill-color":"#d0c6b7"}},
+          {"type":"line","source-layer":"boundary","paint":{"line-color":"#777d84","line-width":1}},
+          {"type":"line","source-layer":"transportation","filter":["in","class","motorway","trunk","primary"],"paint":{"line-color":"#cf7740","line-width":2.2}},
+          {"type":"line","source-layer":"transportation","filter":["in","class","secondary","tertiary"],"paint":{"line-color":"#a98252","line-width":1.6}},
+          {"type":"line","source-layer":"transportation","filter":["in","class","minor","service","track"],"paint":{"line-color":"#89837a","line-width":1}},
+          {"type":"symbol","source-layer":"place","filter":["==","class","country"],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":12},"paint":{"text-color":"#343a40"}},
+          {"type":"symbol","source-layer":"place","filter":["all",["==","class","state"],[">=",["zoom"],5]],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":11},"paint":{"text-color":"#4a4a4a"}},
+          {"type":"symbol","source-layer":"place","filter":["all",["==","class","city"],[">=",["zoom"],6]],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":10},"paint":{"text-color":"#343a40"}},
+          {"type":"symbol","source-layer":"place","filter":["all",["==","class","town"],[">=",["zoom"],9]],"layout":{"text-field":["coalesce",["get","name:latin"],["get","name_en"],["get","name"]],"text-size":9},"paint":{"text-color":"#4a4a4a"}}
         ]}"##,
     )
     .expect("embedded light map style must be valid")
@@ -254,7 +270,36 @@ pub(crate) fn format_duration(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{dark_map_style, light_map_style, map_position, new_map_tiles};
-    use walkers::Tiles as _;
+    use walkers::{Layer, Tiles as _};
+
+    fn relative_luminance(color: &str) -> f64 {
+        let hex = color.strip_prefix('#').expect("map colors use hex values");
+        let channel = |offset| {
+            let value = f64::from(
+                u8::from_str_radix(&hex[offset..offset + 2], 16)
+                    .expect("map colors use valid hex values"),
+            ) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4)
+    }
+
+    fn contrast_ratio(first: &str, second: &str) -> f64 {
+        let (lighter, darker) = {
+            let first = relative_luminance(first);
+            let second = relative_luminance(second);
+            if first > second {
+                (first, second)
+            } else {
+                (second, first)
+            }
+        };
+        (lighter + 0.05) / (darker + 0.05)
+    }
 
     #[test]
     fn maps_use_the_selected_theme() {
@@ -266,6 +311,60 @@ mod tests {
         assert_eq!(new_map_tiles(&ctx).attribution().text, light_attribution);
         assert!(!dark_map_style().layers.is_empty());
         assert!(!light_map_style().layers.is_empty());
+    }
+
+    #[test]
+    fn both_themes_keep_map_labels_sparse() {
+        for style in [dark_map_style(), light_map_style()] {
+            let symbols = style
+                .layers
+                .iter()
+                .filter(|layer| matches!(layer, Layer::Symbol { .. }));
+            assert_eq!(symbols.count(), 4);
+            assert!(style.layers.iter().all(|layer| match layer {
+                Layer::Symbol { source_layer, .. } => source_layer == "place",
+                _ => true,
+            }));
+        }
+    }
+
+    #[test]
+    fn both_themes_keep_roads_distinct_from_the_background() {
+        for style in [dark_map_style(), light_map_style()] {
+            let background = style
+                .layers
+                .iter()
+                .find_map(|layer| match layer {
+                    Layer::Background { paint } => paint
+                        .background_color
+                        .as_ref()
+                        .and_then(|color| color.0.as_str()),
+                    _ => None,
+                })
+                .expect("map style has a background color");
+            let road_colors: Vec<_> = style
+                .layers
+                .iter()
+                .filter_map(|layer| match layer {
+                    Layer::Line {
+                        source_layer,
+                        paint,
+                        ..
+                    } if source_layer == "transportation" => {
+                        let color = paint.line_color.as_ref()?;
+                        color.0.as_str()
+                    }
+                    _ => None,
+                })
+                .collect();
+
+            assert!(!road_colors.is_empty());
+            assert!(
+                road_colors
+                    .iter()
+                    .all(|color| contrast_ratio(background, color) >= 2.5)
+            );
+        }
     }
 
     #[test]

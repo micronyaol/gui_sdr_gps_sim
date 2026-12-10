@@ -4,6 +4,14 @@
 fn main() -> eframe::Result {
     env_logger::init(); // Log to stderr; control with RUST_LOG=debug
 
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(index) = args.iter().position(|arg| arg == "--download-map") {
+        let coordinate = |offset: usize| args.get(index + offset)?.parse::<f64>().ok();
+        let center = coordinate(1).zip(coordinate(2));
+        return gui_sdr_gps_sim::download_offline_map(center)
+            .map_err(|error| eframe::Error::AppCreation(Box::new(std::io::Error::other(error))));
+    }
+
     let native_options = eframe::NativeOptions {
         persistence_path: gui_sdr_gps_sim::prepare_persistence_path()
             .map_err(|error| eframe::Error::AppCreation(Box::new(std::io::Error::other(error))))?,

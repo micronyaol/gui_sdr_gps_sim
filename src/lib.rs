@@ -35,6 +35,7 @@ mod geo;
 mod import;
 mod library;
 mod map_plugin;
+mod offline_map;
 mod paths;
 mod portable;
 mod rinex;
@@ -44,4 +45,12 @@ mod ui;
 mod waypoint;
 
 pub use app::MyApp;
+
+/// Downloads the offline base map without starting the GUI.
+///
+/// # Errors
+/// Returns a human-readable message if tiles cannot be downloaded or stored.
+pub fn download_offline_map(center: Option<(f64, f64)>) -> Result<(), String> {
+    offline_map::download_blocking(center)
+}
 pub use portable::prepare_persistence_path;

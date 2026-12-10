@@ -96,25 +96,40 @@ impl Plugin for RouteLinePlugin<'_> {
         projector: &Projector,
         _map_memory: &MapMemory,
     ) {
-        if self.points.is_empty() {
+        if self.points.len() < 2 {
             return;
         }
         let painter = ui.painter_at(response.rect);
         let stroke = egui::Stroke::new(3.0, egui::Color32::from_rgb(220, 50, 50));
-        let screen_pts: Vec<egui::Pos2> = self
-            .points
-            .iter()
-            .map(|p| {
-                let s = projector.project(*p);
-                egui::pos2(s.x, s.y)
-            })
-            .collect();
-        for segment in screen_pts.windows(2) {
-            if let [a, b] = segment {
-                painter.line_segment([*a, *b], stroke);
-            }
+        let screen_pts = simplify_screen_points(self.points.iter().map(|point| {
+            let screen = projector.project(*point);
+            egui::pos2(screen.x, screen.y)
+        }));
+        painter.add(egui::Shape::line(screen_pts, stroke));
+    }
+}
+
+fn simplify_screen_points(points: impl ExactSizeIterator<Item = egui::Pos2>) -> Vec<egui::Pos2> {
+    const MIN_POINT_DISTANCE_SQUARED: f32 = 1.0;
+
+    let point_count = points.len();
+    let mut points = points;
+    let Some(first) = points.next() else {
+        return Vec::new();
+    };
+    let mut simplified = Vec::with_capacity(point_count.min(1024));
+    simplified.push(first);
+    let mut last_kept = first;
+
+    for (index, point) in points.enumerate() {
+        let is_last = index + 2 == point_count;
+        if (point - last_kept).length_sq() >= MIN_POINT_DISTANCE_SQUARED || is_last {
+            simplified.push(point);
+            last_kept = point;
         }
     }
+
+    simplified
 }
 
 // ---------------------------------------------------------------------------
@@ -323,5 +338,20 @@ impl Plugin for PolylinePlugin<'_> {
                 egui::Color32::WHITE,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::simplify_screen_points;
+
+    #[test]
+    fn route_rendering_discards_subpixel_points_and_preserves_endpoints() {
+        let points = (0_u16..=400).map(|step| egui::pos2(f32::from(step) / 4.0, 0.0));
+        let simplified = simplify_screen_points(points);
+
+        assert!(simplified.len() < 400 / 3);
+        assert_eq!(simplified.first(), Some(&egui::pos2(0.0, 0.0)));
+        assert_eq!(simplified.last(), Some(&egui::pos2(100.0, 0.0)));
     }
 }

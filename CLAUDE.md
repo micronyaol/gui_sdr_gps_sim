@@ -36,6 +36,8 @@ component. Cargo represents that fourth component as SemVer build metadata
 history. Do not use `cargo build` for versioned dev builds: it bypasses the
 version-increment script. On Windows run `.\build.ps1 dev`; on Linux/macOS run
 `bash build.sh dev`. Plain `cargo run` remains an unversioned development run.
+Before a Windows dev build, always close the app if `target\debug\gui_sdr_gps_sim.exe` is running; Windows locks the executable and Cargo cannot replace it.
+Both scripts also cache the offline map in `./map` (downloaded once if `complete.stamp` is missing) and ship only zoom 0-4 in `target/<profile>/map`; regional zoom 5-12 tiles are not bundled.
 
 ## Architecture
 
@@ -72,8 +74,10 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/simulator/worker.rs` | `run()` / `run_static_loop()` — thin wrappers that delegate to `gps_sim::Simulator` |
 | `src/gps_sim/` | GPS L1 C/A baseband signal simulator. Sub-modules: `types`, `coords`, `orbit`, `ionosphere`, `troposphere`, `cboc`, `inav`, `galileo`, `codegen`, `navmsg`, `rinex`, `signal`, `fifo`, `hackrf`, `channel` (private), `sim` (private). Public entry point: `Simulator::builder()`. See **GPS simulator notes** below. |
 | `src/rinex.rs` | Downloads today's broadcast RINEX nav file: RINEX 2 from CDDIS via anonymous FTPS (`blocking_download_gps`), RINEX 3 multi-GNSS from BKG over HTTPS (`download_multi_gnss`); re-exports `paths::rinex_dir` |
+| `src/offline_map.rs` | Offline OpenFreeMap base map: loopback tile server (`LocalFirstSource`) reading `<data root>/map/` then `<exe dir>/map/` then online; downloader (world z≤4 + ±1° around view to z12, ~94 MB, `complete.stamp`), dynamic build lookup via tilejson, `is_stale()` (183 days), headless `--download-map [LAT LON]` (used by `build.*`, which cache `./map` and copy it next to the exe) |
 | `src/map_plugin.rs` | walkers `Plugin` impls: `ClickCapturePlugin`, `WaypointMarkerPlugin`, `RouteLinePlugin`, `EditableRoutePlugin`, `PolylinePlugin` |
 | `src/paths.rs` | `data_root()` — resolves the writable application data root once per process; `route_dir()` / `waypoint_dir()` / `rinex_dir()` create and return directories under it |
+| `src/portable.rs` | `prepare_persistence_path()` — chooses the settings location (`app.ron` next to the exe in portable mode) and migrates settings when the mode changes |
 | `src/import.rs` | `load_route_file()` — parses GPX and KML files into `[lat, lon]` sequences |
 | `src/library.rs` | `RouteEntry` type; scans `route/` for CSV routes and persists metadata to `library.json` |
 
@@ -222,22 +226,26 @@ Page functions live in one module per page and are `pub(crate)`; the actions str
 **map_plugin.rs plugins:**
 - `ClickCapturePlugin` — captures primary-click position; skips the zoom-button exclusion zone (`ZOOM_WIDGET_EXCLUSION`)
 - `WaypointMarkerPlugin` — draws filled circle markers at given positions + colours
-- `RouteLinePlugin` — draws a read-only red polyline
+- `RouteLinePlugin` — read-only red route overlay; simplify projected route points below pixel resolution and draw them as one path. Dynamic routes can be large, so avoid cloning the route or adding one painter shape per segment each frame.
 - `EditableRoutePlugin` — interactive route editor: drag vertices, click near a segment to insert a point, click away to append; uses `nearest_segment_idx` + `point_to_segment_dist` helpers
 - `PolylinePlugin` — blue numbered polyline (used for waypoint routes)
+
+Both offline and direct OpenFreeMap tile sources report 256 px tiles so walkers uses OpenFreeMap tile coordinates directly, avoiding the 512 px source adjustment that subtracts one from zoom and can underflow at zoom 0. First-run startup displays the world view before the IP lookup completes, preventing failed high-zoom requests from being cached as empty; on lookup failure it keeps the world view and retries next launch. Automatic first-run map download then requests only the world overview, not a regional extract. Keep the higher-contrast light/dark map palette, with clear distinction between land, water, roads and boundaries, and sparse place labels: country labels remain visible, then state, city and town labels appear at progressively closer zooms; omit road, water and POI text labels. All map views share one `HttpTiles` fetcher/cache; keep pan/zoom memory separate per view but do not add per-view tile caches, which multiply decoded-tile memory. `LocalFirstSource::max_zoom` is 12 so deeper zooms over-zoom the last downloaded level instead of going blank offline. Tiles at zoom 5-12 exist offline only around the downloaded area.
 
 **Persistence:**
 
 - `MyApp` serialises via serde; eframe restores it on startup via `eframe::get_value`.
 - Settings use eframe's default `app.ron` location unless a `portable` file is next to the executable; in portable mode, eframe loads and saves `<executable directory>/app.ron`.
 - Fields tagged `#[serde(skip)]` (`status`, `rt`, `result_rx`, `result_tx`) are re-created fresh in `Default::default()`.
-- Waypoints persist in `<data root>/waypoint/`; route files in `<data root>/route/`; downloaded RINEX nav files in `<data root>/rinex/`.
+- Waypoints persist in `<data root>/waypoint/`; route files in `<data root>/route/`; downloaded RINEX nav files in `<data root>/rinex/`; offline map tiles in `<data root>/map/` (git-ignored; also read from `<exe dir>/map/`). **Update README.md and CLAUDE.md whenever behaviour changes.**
 - The **data root** is resolved once per process by `paths::data_root()` and cached in a `OnceLock`. It is the first *writable* candidate of: `$GUI_SDR_GPS_SIM_DATA_DIR` → the current working directory (unless it is a filesystem root or lives under `%SystemRoot%`) → the executable's own directory (skipped inside a macOS `.app` bundle) → `eframe::storage_dir("Gui SDR GPS Sim")`. Writability is probed by creating a real file, because a Windows directory can be listable and still reject writes. Never resolve a data directory against `current_dir()` alone: a launcher that specifies no working directory starts the process in `C:\Windows\system32`, where every directory creation failed with *"Access denied. (os error 5)"*.
 - Route library index is `./route/library.json` (array of `RouteEntry` with `name`, `distance_m`, `duration_s`, `velocity_kmh`).
 
 **Image assets** in `assets/img/` are embedded at compile time via `egui::include_image!()`. All image macros live in `src/ui/chrome.rs`, so paths use `../../assets/img/`. Adding an `include_image!` elsewhere in `src/ui/` needs the same two-level prefix — the macro resolves relative to its own source file.
 
 ## Linting rules
+
+**Every change must be unit tested, and `cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::all` and `cargo test --workspace --all-targets --all-features` must be run and pass before finishing** (a dev build alone is not enough).
 
 All lints live in `[workspace.lints]` in `Cargo.toml`. Key rules:
 

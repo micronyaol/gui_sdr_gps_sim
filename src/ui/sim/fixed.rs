@@ -25,8 +25,8 @@ pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 }
 
 fn show_static_map(app: &mut MyApp, ui: &mut egui::Ui) {
-    if app.sim_static_map_tiles.is_none() {
-        app.sim_static_map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
+    if app.map_tiles.is_none() {
+        app.map_tiles = Some(crate::ui::widgets::new_map_tiles(ui.ctx()));
     }
     let marker: Vec<_> = map_position(&app.sim_static_lat, &app.sim_static_lon)
         .map(|pos| vec![(pos, egui::Color32::from_rgb(70, 150, 255))])
@@ -42,9 +42,7 @@ fn show_static_map(app: &mut MyApp, ui: &mut egui::Ui) {
             .unwrap_or(4.893_432_625_781_817),
     );
     let map = Map::new(
-        app.sim_static_map_tiles
-            .as_mut()
-            .map(|t| t as &mut dyn walkers::Tiles),
+        app.map_tiles.as_mut().map(|t| t as &mut dyn walkers::Tiles),
         &mut app.sim_static_map_memory,
         pos,
     )
