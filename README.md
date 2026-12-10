@@ -336,6 +336,8 @@ Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ
 | **TCP server** | Open a TCP server on the specified port. The app waits for a client, then streams IQ bytes continuously. |
 | **Null** | Generate the signal but discard all output. Useful for benchmarking or testing without hardware. |
 
+While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
+
 > The UDP and TCP outputs work with the included [GNU Radio flow graphs](#gnu-radio-flow-graphs).
 
 ---

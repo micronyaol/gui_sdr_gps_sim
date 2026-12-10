@@ -18,6 +18,7 @@ use eframe::egui;
 use crate::app::{AppStatus, MyApp, RinexDownloadEvent, UiError};
 use crate::ui::chrome::{show_central_panel, show_nav_panel};
 use crate::ui::language::{language as ui_language, tr};
+use crate::ui::widgets::status_message;
 
 /// Main render entry point — called every frame from `eframe::App::update`.
 #[expect(
@@ -375,24 +376,35 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                 left.horizontal_wrapped(|ui| {
                     let mut has_status = false;
                     let lang = ui_language(ui);
+                    let simulation_running = app.sim_thread.is_some()
+                        || app.sim_static_thread.is_some()
+                        || app.sim_interactive_thread.is_some();
+                    if simulation_running {
+                        crate::ui::sim::show_output_summary(ui, app);
+                        has_status = true;
+                    }
                     if let Some(error) = &app.portable_error {
-                        ui.colored_label(egui::Color32::RED, error.text(lang));
+                        if has_status {
+                            ui.separator();
+                        }
+                        status_message(ui, error.text(lang), egui::Color32::RED);
                         has_status = true;
                     }
                     if let Some(error) = &app.location_error {
                         if has_status {
                             ui.separator();
                         }
-                        ui.colored_label(egui::Color32::RED, error.text(lang));
+                        status_message(ui, error.text(lang), egui::Color32::RED);
                         has_status = true;
                     }
                     if let Some(error) = &app.sim_rinex_dl_error {
                         if has_status {
                             ui.separator();
                         }
-                        ui.colored_label(
-                            egui::Color32::RED,
+                        status_message(
+                            ui,
                             format!("RINEX: {}", error.text(lang)),
+                            egui::Color32::RED,
                         );
                         has_status = true;
                     }
@@ -400,16 +412,21 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         if has_status {
                             ui.separator();
                         }
-                        ui.colored_label(egui::Color32::RED, format!("Map: {}", error.text(lang)));
+                        status_message(
+                            ui,
+                            format!("Map: {}", error.text(lang)),
+                            egui::Color32::RED,
+                        );
                         has_status = true;
                     }
                     if let Some(error) = &app.draw_route_status {
                         if has_status {
                             ui.separator();
                         }
-                        ui.colored_label(
-                            egui::Color32::RED,
+                        status_message(
+                            ui,
                             format!("Route import: {}", error.text(lang)),
+                            egui::Color32::RED,
                         );
                         has_status = true;
                     }
@@ -417,9 +434,10 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         if has_status {
                             ui.separator();
                         }
-                        ui.colored_label(
-                            egui::Color32::RED,
+                        status_message(
+                            ui,
                             format!("Route: {}", error.text(lang)),
+                            egui::Color32::RED,
                         );
                     }
                 });
@@ -527,5 +545,80 @@ fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
     });
     if changed {
         app.map_tiles = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{egui, show_status_bar};
+    use crate::{
+        MyApp,
+        app::Language,
+        simulator::{SimOutputType, SimState},
+    };
+
+    #[test]
+    fn every_detailed_output_status_is_white_and_left_aligned_during_static_mode() {
+        let context = egui::Context::default();
+        crate::ui::language::set_language(&context, Language::English);
+        let mut app = MyApp {
+            sim_output_type: SimOutputType::HackRf,
+            sim_iq_file_path: r"C:\captures\static.iq".to_owned(),
+            sim_udp_addr: "127.0.0.1:4567".to_owned(),
+            sim_tcp_port: 4321,
+            sim_static_thread: Some(std::thread::spawn(|| {})),
+            sim_static_state: std::sync::Arc::new(std::sync::Mutex::new(SimState {
+                bytes_sent: 12_345_678,
+                ..SimState::default()
+            })),
+            ..MyApp::default()
+        };
+
+        for (output_type, expected) in [
+            (
+                SimOutputType::HackRf,
+                "Output: HackRF · 1575.42 MHz · TX 47 dB · amp off",
+            ),
+            (SimOutputType::IqFile, "Output: IQ file · static.iq"),
+            (SimOutputType::Udp, "Output: UDP · 127.0.0.1:4567"),
+            (SimOutputType::Tcp, "Output: TCP server · port 4321"),
+            (SimOutputType::Null, "Output: Null · samples discarded"),
+        ] {
+            app.sim_output_type = output_type;
+            let output = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 800.0),
+                    )),
+                    ..egui::RawInput::default()
+                },
+                |ctx| {
+                    show_status_bar(&mut app, ctx);
+                },
+            );
+            let output_status = output.shapes.iter().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().starts_with(expected) => Some(text),
+                _ => None,
+            });
+            let Some(output_status) = output_status else {
+                panic!("missing output status: {expected}");
+            };
+            assert!(output_status.pos.x < 600.0);
+            assert!(
+                output_status
+                    .galley
+                    .text()
+                    .contains("3.00 MS/s · 12.35 MB output")
+            );
+            assert!(
+                output_status
+                    .galley
+                    .job
+                    .sections
+                    .iter()
+                    .all(|section| section.format.color == egui::Color32::WHITE)
+            );
+        }
     }
 }

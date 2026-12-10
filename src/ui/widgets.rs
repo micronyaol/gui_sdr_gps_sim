@@ -7,6 +7,14 @@ use eframe::egui;
 
 use crate::ui::language::{tr, tr_format};
 
+pub(crate) fn status_message(
+    ui: &mut egui::Ui,
+    text: impl Into<egui::RichText>,
+    color: egui::Color32,
+) -> egui::Response {
+    ui.colored_label(color, text)
+}
+
 pub(crate) fn map_position(lat: &str, lon: &str) -> Option<walkers::Position> {
     let lat: f64 = lat.trim().parse().ok()?;
     let lon: f64 = lon.trim().parse().ok()?;

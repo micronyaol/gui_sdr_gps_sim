@@ -501,8 +501,8 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
         ui.label(tr_format!(
             ui,
-            "Bytes transmitted: {:.2} MB",
-            "Передано данных: {:.2} МБ",
+            "Output data: {:.2} MB",
+            "Данные на выходе: {:.2} МБ",
             state.bytes_sent as f64 / 1_000_000.0,
         ));
 

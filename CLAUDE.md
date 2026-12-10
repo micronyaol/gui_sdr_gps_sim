@@ -37,6 +37,7 @@ history. Do not use `cargo build` for versioned dev builds: it bypasses the
 version-increment script. On Windows run `.\build.ps1 dev`; on Linux/macOS run
 `bash build.sh dev`. Plain `cargo run` remains an unversioned development run.
 Before a Windows dev build, always close the app if `target\debug\gui_sdr_gps_sim.exe` is running; Windows locks the executable and Cargo cannot replace it.
+Keep builds and tests in the existing `target` directory and use the dev (`debug`) target; do not create or select a separate target directory unless the user explicitly authorizes it.
 Both scripts also cache the offline map in `./map` (downloaded once if `complete.stamp` is missing) and ship only zoom 0-4 in `target/<profile>/map`; regional zoom 5-12 tiles are not bundled.
 
 ## Architecture
@@ -222,6 +223,8 @@ Page functions live in one module per page and are `pub(crate)`; the actions str
 - `nav_image_active_with_tooltip(ui, src, active, tooltip)` — nav button with blue left accent when active
 - `home_card(ui, title, body)` — full-width info card used on the Home page
 - `sortable_header_text(ui, label, col_idx, sort_col, sort_asc)` — clickable text header with ▲/▼ arrows for tables
+- Use `status_message(ui, text, color)` for status-bar messages so status and error labels share the same text style; use white for normal status and red for errors.
+- While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
 
 **map_plugin.rs plugins:**
 - `ClickCapturePlugin` — captures primary-click position; skips the zoom-button exclusion zone (`ZOOM_WIDGET_EXCLUSION`)

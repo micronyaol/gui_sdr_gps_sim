@@ -284,14 +284,14 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 
         ui.label(tr_format!(
             ui,
-            "Bytes transmitted: {:.2} MB",
-            "Передано данных: {:.2} МБ",
+            "Output data: {:.2} MB",
+            "Данные на выходе: {:.2} МБ",
             state.bytes_sent as f64 / 1_000_000.0
         ))
         .on_hover_text(tr(
             ui,
-            "Total IQ data sent to the HackRF USB bulk endpoint.",
-            "Объём данных IQ, переданных через USB в HackRF.",
+            "Total IQ data written or sent to the selected output sink.",
+            "Объём данных IQ, записанных или переданных в выбранный выход.",
         ));
 
         if state.status == crate::simulator::SimStatus::Running

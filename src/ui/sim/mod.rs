@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::app::{MyApp, SimTab};
 use crate::gps_sim::Constellation;
-use crate::simulator::{SimState, SimStatus};
+use crate::simulator::{SimOutputType, SimState, SimStatus};
 use crate::ui::language::{tr, tr_format};
 use crate::ui::sim::dynamic::show_sim_dynamic_tab;
 use crate::ui::sim::fixed::show_sim_static_tab;
@@ -253,6 +253,122 @@ fn show_status(ui: &mut egui::Ui, state: &SimState, mode: SimTab, paused: bool) 
     }
 }
 
+pub(crate) fn show_output_summary(ui: &mut egui::Ui, app: &MyApp) {
+    let bytes_sent = active_output_bytes(app);
+    let (summary, details) = output_description(ui, app);
+    let summary = tr_format!(
+        ui,
+        "{summary} · {:.2} MS/s · {:.2} MB output",
+        "{summary} · {:.2} Мвыб/с · {:.2} МБ на выходе",
+        app.effective_sample_rate() as f64 / 1_000_000.0,
+        bytes_sent as f64 / 1_000_000.0,
+    );
+    crate::ui::widgets::status_message(ui, summary, egui::Color32::WHITE).on_hover_text(details);
+}
+
+fn active_output_bytes(app: &MyApp) -> u64 {
+    let active_state = if app.sim_thread.is_some() {
+        Some(&app.sim_state)
+    } else if app.sim_static_thread.is_some() {
+        Some(&app.sim_static_state)
+    } else if app.sim_interactive_thread.is_some() {
+        Some(&app.sim_interactive_state)
+    } else {
+        None
+    };
+    active_state
+        .and_then(|state| state.lock().ok().map(|state| state.bytes_sent))
+        .unwrap_or_default()
+}
+
+fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
+    match &app.sim_output_type {
+        SimOutputType::HackRf => {
+            let amp = if app.sim_amp_enable {
+                tr(ui, "on", "включён")
+            } else {
+                tr(ui, "off", "выключен")
+            };
+            (
+                tr_format!(
+                    ui,
+                    "Output: HackRF · {:.2} MHz · TX {} dB · amp {amp}",
+                    "Выход: HackRF · {:.2} МГц · TX {} дБ · усилитель {amp}",
+                    app.sim_center_freq as f64 / 1_000_000.0,
+                    app.sim_txvga_gain,
+                ),
+                tr(
+                    ui,
+                    "RF transmission via HackRF One.",
+                    "Передача радиосигнала через HackRF One.",
+                )
+                .to_owned(),
+            )
+        }
+        SimOutputType::IqFile => {
+            let file_name = std::path::Path::new(&app.sim_iq_file_path)
+                .file_name()
+                .map_or_else(
+                    || tr(ui, "(not set)", "(не задано)").to_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+            (
+                tr_format!(
+                    ui,
+                    "Output: IQ file · {file_name}",
+                    "Выход: файл IQ · {file_name}",
+                ),
+                tr_format!(
+                    ui,
+                    "IQ output path: {}",
+                    "Путь выходного файла IQ: {}",
+                    app.sim_iq_file_path,
+                ),
+            )
+        }
+        SimOutputType::Udp => {
+            let summary = tr_format!(ui, "Output: UDP · {}", "Выход: UDP · {}", app.sim_udp_addr,);
+            (
+                summary.clone(),
+                tr_format!(
+                    ui,
+                    "Streaming IQ samples to {}.",
+                    "Передача отсчётов IQ на адрес {}.",
+                    app.sim_udp_addr,
+                ),
+            )
+        }
+        SimOutputType::Tcp => (
+            tr_format!(
+                ui,
+                "Output: TCP server · port {}",
+                "Выход: сервер TCP · порт {}",
+                app.sim_tcp_port,
+            ),
+            tr(
+                ui,
+                "Waits for one TCP client, then streams IQ samples.",
+                "Ожидает подключения одного клиента TCP, затем передаёт отсчёты IQ.",
+            )
+            .to_owned(),
+        ),
+        SimOutputType::Null => (
+            tr(
+                ui,
+                "Output: Null · samples discarded",
+                "Выход: без вывода · отсчёты отбрасываются",
+            )
+            .to_owned(),
+            tr(
+                ui,
+                "Generates the signal without writing or transmitting IQ samples.",
+                "Формирует сигнал без записи или передачи отсчётов IQ.",
+            )
+            .to_owned(),
+        ),
+    }
+}
+
 fn show_position(ui: &mut egui::Ui, state: &SimState) {
     ui.label(tr_format!(
         ui,
@@ -277,5 +393,43 @@ pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::
         SimTab::Static => show_sim_static_tab(app, ui),
         SimTab::Interactive => show_sim_interactive_tab(app, ui, ctx),
         SimTab::Settings => show_sim_settings_tab(app, ui),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SimOutputType, egui, show_output_summary};
+    use crate::{MyApp, app::Language, ui::language::set_language};
+
+    #[test]
+    fn output_summary_shows_the_selected_sink_and_its_destination() {
+        let context = egui::Context::default();
+        let mut app = MyApp {
+            sim_center_freq: 1_575_420_000,
+            sim_iq_file_path: r"C:\captures\test.iq".to_owned(),
+            sim_udp_addr: "192.0.2.1:4567".to_owned(),
+            sim_tcp_port: 4321,
+            ..MyApp::default()
+        };
+
+        for (output_type, expected) in [
+            (SimOutputType::HackRf, "Output: HackRF"),
+            (SimOutputType::IqFile, "Output: IQ file · test.iq"),
+            (SimOutputType::Udp, "Output: UDP · 192.0.2.1:4567"),
+            (SimOutputType::Tcp, "Output: TCP server · port 4321"),
+            (SimOutputType::Null, "Output: Null · samples discarded"),
+        ] {
+            app.sim_output_type = output_type;
+            set_language(&context, Language::English);
+            let output = context.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    show_output_summary(ui, &app);
+                });
+            });
+            assert!(output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == expected
+                    || text.galley.text().starts_with(expected))
+            }));
+        }
     }
 }
