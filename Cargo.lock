@@ -2217,7 +2217,7 @@ dependencies = [
 
 [[package]]
 name = "gui_sdr_gps_sim"
-version = "1.1.7+13"
+version = "1.1.8+14"
 dependencies = [
  "approx",
  "chrono",
