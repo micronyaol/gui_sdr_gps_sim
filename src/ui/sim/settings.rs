@@ -20,6 +20,38 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.add_space(6.0);
 
+    group_full_width(ui, |ui| {
+        section_title(ui, ("Application Settings", "Настройки приложения"));
+        let mut portable = app.portable_mode;
+        if ui
+            .checkbox(
+                &mut portable,
+                tr(ui, "Portable mode", "Переносной режим"),
+            )
+            .on_hover_text(tr(
+                ui,
+                "Store settings next to the executable instead of the user data directory. Takes effect on next launch.",
+                "Хранить настройки рядом с программой вместо пользовательского каталога. Действует при следующем запуске.",
+            ))
+            .changed()
+        {
+            match crate::portable::switch(app, portable) {
+                Ok(()) => {
+                    app.portable_mode = portable;
+                    app.portable_error = None;
+                }
+                Err(error) => {
+                    log::error!("{error}");
+                    app.portable_error = Some(crate::app::UiError::diagnostic(
+                        error,
+                        "Не удалось изменить переносной режим",
+                    ));
+                }
+            }
+        }
+    });
+    ui.add_space(8.0);
+
     // ── RINEX navigation data ─────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
@@ -596,24 +628,31 @@ fn show_rinex_sources(app: &mut MyApp, ui: &egui::Ui) {
             .viewport()
             .monitor_size
             .map_or_else(|| input.content_rect().width(), |size| size.x)
-            * 0.6
+            * 0.5
     });
+    let content_width = (max_width - 32.0).max(0.0);
     egui::Window::new(tr(
         ui,
         "Navigation Data Sources",
         "Источники навигационных данных",
     ))
     .open(&mut app.sim_rinex_sources_open)
-    .max_width((max_width - 24.0).max(0.0))
+    .min_width(content_width)
+    .max_width(content_width)
+    .default_width(content_width)
+    .resizable(false)
     .show(ui.ctx(), |ui| {
-        ui.label(tr(
-            ui,
-            "Sources are tried top to bottom for each date, starting with today (UTC).",
-            "Источники проверяются сверху вниз для каждой даты, начиная с текущей даты UTC.",
-        ));
+        ui.add(
+            egui::Label::new(tr(
+                ui,
+                "Sources are tried top to bottom for each date, starting with today (UTC).",
+                "Источники проверяются сверху вниз для каждой даты, начиная с текущей даты UTC.",
+            ))
+            .wrap(),
+        );
         egui::ScrollArea::horizontal()
             .id_salt("rinex_source_table_scroll")
-            .max_width((max_width - 40.0).max(0.0))
+            .max_width(content_width)
             .show(ui, |ui| {
                 egui::Grid::new("rinex_source_table")
                     .striped(true)

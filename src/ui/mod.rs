@@ -26,6 +26,56 @@ use crate::ui::language::{language as ui_language, tr};
 )]
 pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     app.clear_missing_rinex();
+    if !app.initial_window_fit_v2_done {
+        if !app.initial_window_fit_started {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            app.initial_window_fit_started = true;
+            ctx.request_repaint();
+        } else {
+            let geometry = ctx.input(|input| {
+                let viewport = input.viewport();
+                (viewport.maximized == Some(true))
+                    .then_some((viewport.monitor_size?, viewport.outer_rect?))
+            });
+            if let Some((monitor, outer)) = geometry {
+                let size = egui::vec2((monitor.x * 0.7).min(1100.0), (monitor.y * 0.7).min(750.0));
+                let position = outer.min + (monitor - size) * 0.5;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+                app.initial_window_fit_v2_done = true;
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+    }
+    if let Some(rx) = &app.location_lookup {
+        match rx.try_recv() {
+            Ok(Ok((lat, lon))) => {
+                app.initial_map_location = Some((lat, lon));
+                app.initial_map_lookup_pending = false;
+                app.initialize_map_centers(walkers::lat_lon(lat, lon), true);
+                app.location_lookup = None;
+            }
+            Ok(Err(error)) => {
+                log::warn!("IP location lookup failed: {error}");
+                app.location_error = Some(UiError::new(
+                    "Could not determine the initial map location from IP.",
+                    "Не удалось определить начальное положение карты по IP.",
+                ));
+                app.location_lookup = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                log::warn!("IP location lookup stopped unexpectedly");
+                app.location_error = Some(UiError::new(
+                    "IP location lookup stopped unexpectedly.",
+                    "Определение местоположения по IP неожиданно остановлено.",
+                ));
+                app.location_lookup = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
     // Poll the background pipeline task for a finished result.
     if let Ok(result) = app.result_rx.try_recv() {
         app.status = match result {
@@ -273,7 +323,21 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                 left.horizontal_wrapped(|ui| {
                     let mut has_status = false;
                     let lang = ui_language(ui);
+                    if let Some(error) = &app.portable_error {
+                        ui.colored_label(egui::Color32::RED, error.text(lang));
+                        has_status = true;
+                    }
+                    if let Some(error) = &app.location_error {
+                        if has_status {
+                            ui.separator();
+                        }
+                        ui.colored_label(egui::Color32::RED, error.text(lang));
+                        has_status = true;
+                    }
                     if let Some(error) = &app.sim_rinex_dl_error {
+                        if has_status {
+                            ui.separator();
+                        }
                         ui.colored_label(
                             egui::Color32::RED,
                             format!("RINEX: {}", error.text(lang)),

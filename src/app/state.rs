@@ -3,19 +3,51 @@
 use std::borrow::Cow;
 
 /// Interface language; stored independently of the selected page and theme.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Language {
-    #[default]
     English,
     Russian,
 }
 
+impl Default for Language {
+    fn default() -> Self {
+        sys_locale::get_locale()
+            .as_deref()
+            .map_or(Self::English, Self::from_locale)
+    }
+}
+
 impl Language {
+    pub(crate) fn from_locale(locale: &str) -> Self {
+        if locale
+            .split(['-', '_', '.', '@'])
+            .next()
+            .is_some_and(|language| language.eq_ignore_ascii_case("ru"))
+        {
+            Self::Russian
+        } else {
+            Self::English
+        }
+    }
+
     pub(crate) const fn text<'a>(self, english: &'a str, russian: &'a str) -> &'a str {
         match self {
             Self::English => english,
             Self::Russian => russian,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Language;
+
+    #[test]
+    fn locale_selects_supported_language() {
+        assert_eq!(Language::from_locale("ru_RU.UTF-8"), Language::Russian);
+        assert_eq!(Language::from_locale("RU-ru"), Language::Russian);
+        assert_eq!(Language::from_locale("en-US"), Language::English);
+        assert_eq!(Language::from_locale("fr-FR"), Language::English);
     }
 }
 

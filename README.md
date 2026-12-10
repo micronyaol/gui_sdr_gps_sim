@@ -56,7 +56,8 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 
 | Feature | Description |
 |---|---|
-| **Interface language** | English by default. Use the **EN/RU** button beside the theme control in the left sidebar to switch to **Русский**. The choice is saved. |
+| **Interface language** | Defaults to Russian for a Russian system locale, otherwise English. Use the **EN/RU** button in the left sidebar to change it; the choice is saved. |
+| **Initial map view** | On first launch, the app requests an approximate location from `https://ipwho.is/` to center its maps. The service receives your IP address. Simulation coordinates are not changed. If the lookup fails, it retries at the next launch. |
 | **Multi-constellation** | Simultaneous GPS L1 C/A and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
 | **Dynamic simulation** | Simulate a moving receiver following a pre-recorded route at a configurable speed |
 | **Static simulation** | Hold a fixed geographic position; loop indefinitely for continuous testing |
@@ -156,6 +157,13 @@ The per-user fallback is `%APPDATA%\Gui SDR GPS Sim\data` on Windows,
 `~/Library/Application Support/Gui-SDR-GPS-Sim` on macOS. Every *Browse* dialog
 opens in the right folder regardless of which one was chosen.
 
+By default, **Portable mode** stores application settings in `app.ron` next to
+the executable. If that file does not exist, existing per-user settings are
+copied there on first launch. In **GPS Simulator → Settings**, disable portable
+mode to use the per-user settings directory instead. Changing the option copies
+current settings to the selected location, which is loaded on the next launch.
+Route, waypoint, and RINEX data continue to use the data-directory rules above.
+
 The working directory is skipped when it is a filesystem root or sits under the
 Windows directory: a Start-menu shortcut with no working directory set starts the
 process in `C:\Windows\system32`, which is why earlier versions reported
@@ -193,7 +201,7 @@ Simulates a receiver moving along a route loaded from a CSV file.
 
 1. **RINEX navigation file** — the **RINEX Navigation Data** group at the top of the Settings tab selects a `.nav` / `.rnx` file or downloads a broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `rinex/` in the [data directory](#where-files-are-stored).
    - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or [BKG GPS stations](https://igs.bkg.bund.de/root_ftp/IGS/obs/). BKG station files may be less complete than merged files.
-   - **RINEX 3 multi-GNSS** uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
+   - **RINEX 3 multi-GNSS** (the default) uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
    - **Sources…** changes the saved source priority separately for each format. For each UTC day, starting with today and going back up to seven days, the app tries sources in that order; it stops at the first successful download.
    The format choice controls downloads only; it does not change the selected file.
 

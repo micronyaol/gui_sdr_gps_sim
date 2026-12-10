@@ -36,6 +36,7 @@ mod import;
 mod library;
 mod map_plugin;
 mod paths;
+mod portable;
 mod rinex;
 mod route;
 mod simulator;
@@ -43,3 +44,4 @@ mod ui;
 mod waypoint;
 
 pub use app::MyApp;
+pub use portable::prepare_persistence_path;

@@ -1,16 +1,16 @@
 #![warn(clippy::all, rust_2018_idioms)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::path::{Path, PathBuf};
-
 fn main() -> eframe::Result {
     env_logger::init(); // Log to stderr; control with RUST_LOG=debug
 
     let native_options = eframe::NativeOptions {
-        persistence_path: portable_persistence_path(),
+        persistence_path: gui_sdr_gps_sim::prepare_persistence_path()
+            .map_err(|error| eframe::Error::AppCreation(Box::new(std::io::Error::other(error))))?,
         viewport: egui::ViewportBuilder::default()
             .with_clamp_size_to_monitor_size(true)
             .with_inner_size([1100.0, 750.0])
+            .with_maximized(true)
             .with_icon(
                 eframe::icon_data::from_png_bytes(
                     &include_bytes!("../assets/img/icon-256.png")[..],
@@ -29,23 +29,6 @@ fn main() -> eframe::Result {
             Ok(Box::new(gui_sdr_gps_sim::MyApp::new(cc)))
         }),
     )
-}
-
-fn portable_persistence_path() -> Option<PathBuf> {
-    let exe_path = std::env::current_exe().ok()?;
-    let exe_dir = exe_path.parent()?;
-    let persistence_path = portable_settings_path(exe_dir);
-    if let Some(path) = &persistence_path {
-        log::info!("Portable mode: persisting settings to {}", path.display());
-    }
-    persistence_path
-}
-
-fn portable_settings_path(exe_dir: &Path) -> Option<PathBuf> {
-    exe_dir
-        .join("portable")
-        .is_file()
-        .then(|| exe_dir.join("app.ron"))
 }
 
 /// Installs a symbol-capable font as a fallback for the proportional family.
@@ -92,33 +75,5 @@ fn setup_fonts(ctx: &egui::Context) {
             ctx.set_fonts(fonts);
             return;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::portable_settings_path;
-
-    #[test]
-    fn portable_marker_uses_app_ron_next_to_executable() {
-        let dir = tempfile::tempdir().expect("temporary directory");
-        let exe_dir = dir.path();
-
-        assert_eq!(portable_settings_path(exe_dir), None);
-
-        std::fs::write(exe_dir.join("portable"), "").expect("portable marker");
-        assert_eq!(
-            portable_settings_path(exe_dir),
-            Some(exe_dir.join("app.ron"))
-        );
-    }
-
-    #[test]
-    fn portable_marker_must_be_a_file() {
-        let dir = tempfile::tempdir().expect("temporary directory");
-        let marker_dir = dir.path().join("portable");
-        std::fs::create_dir(&marker_dir).expect("marker directory");
-
-        assert_eq!(portable_settings_path(dir.path()), None);
     }
 }

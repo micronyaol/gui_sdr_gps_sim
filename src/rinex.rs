@@ -83,8 +83,8 @@ const LOOKBACK_DAYS: u64 = 7;
 /// Format used when downloading a broadcast navigation file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RinexFormat {
-    #[default]
     Gps,
+    #[default]
     MultiGnss,
 }
 
@@ -123,18 +123,14 @@ pub(crate) fn today_doy_year() -> (u32, u32) {
     (now.ordinal(), year)
 }
 
-/// Returns the RINEX 2 navigation filename for today's broadcast ephemeris.
-///
-/// Format: `brdc{doy:03}0.{yr:02}n`  e.g. `brdc0670.25n`
-pub fn today_rinex_filename() -> String {
+/// Find today's downloaded multi-GNSS navigation file, if available.
+pub(crate) fn today_multi_gnss_path() -> Option<PathBuf> {
+    let dir = rinex_dir().ok()?;
     let (doy, year) = today_doy_year();
-    filename(doy, year, RinexFormat::Gps)
-}
-
-/// Returns the full path to today's RINEX file inside [`rinex_dir`], or `None`
-/// if the directory cannot be resolved.
-pub fn today_rinex_path() -> Option<PathBuf> {
-    rinex_dir().ok().map(|d| d.join(today_rinex_filename()))
+    MULTI_GNSS_PREFIXES
+        .iter()
+        .map(|prefix| dir.join(multi_gnss_name(prefix, doy, year)))
+        .find(|path| path.is_file())
 }
 
 /// Converts a year and day-of-year into a calendar date.

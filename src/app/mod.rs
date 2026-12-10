@@ -45,6 +45,12 @@ where
     serde::Serialize::serialize(&snapshot, serializer)
 }
 
+fn default_map_memory() -> walkers::MapMemory {
+    let mut memory = walkers::MapMemory::default();
+    memory.set_zoom(10.0).expect("valid default map zoom");
+    memory
+}
+
 fn deserialize_brouter_profile<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -60,10 +66,48 @@ where
     })
 }
 
+fn field_present<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    <serde::de::IgnoredAny as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(true)
+}
+
+#[derive(serde::Deserialize)]
+struct LocationMigration {
+    #[serde(default, deserialize_with = "field_present")]
+    initial_map_location: bool,
+    #[serde(default, deserialize_with = "field_present")]
+    initial_map_lookup_pending: bool,
+}
+
 /// Top-level application state, persisted across sessions via eframe storage.
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct MyApp {
+    /// Settings destination selected for the next launch.
+    #[serde(skip)]
+    pub(crate) portable_mode: bool,
+    /// Settings destination used by eframe for the current process.
+    #[serde(skip)]
+    pub(crate) portable_startup_mode: bool,
+    /// Error from changing or saving portable settings.
+    #[serde(skip)]
+    pub(crate) portable_error: Option<UiError>,
+    #[serde(skip)]
+    pub(crate) location_lookup: Option<mpsc::Receiver<Result<(f64, f64), String>>>,
+    #[serde(skip)]
+    pub(crate) location_error: Option<UiError>,
+    /// Approximate first-run map center, shared by maps without saved positions.
+    pub(crate) initial_map_location: Option<(f64, f64)>,
+    /// Retry an unsuccessful first-run location lookup on the next launch.
+    pub(crate) initial_map_lookup_pending: bool,
+    /// Whether the initial window placement has been corrected.
+    pub(crate) initial_window_fit_v2_done: bool,
+    #[serde(skip)]
+    pub(crate) initial_window_fit_started: bool,
+
     /// Currently visible page.
     pub current_mode: AppPage,
 
@@ -134,7 +178,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub map_tiles: Option<walkers::HttpTiles>,
     /// Map pan/zoom state (not persisted).
-    #[serde(skip)]
+    #[serde(skip, default = "default_map_memory")]
     pub map_memory: walkers::MapMemory,
     /// Most recent click on the map, pending user action (not persisted).
     #[serde(skip)]
@@ -144,7 +188,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub wp_map_tiles: Option<walkers::HttpTiles>,
     /// Map pan/zoom state for the waypoint manager (not persisted).
-    #[serde(skip)]
+    #[serde(skip, default = "default_map_memory")]
     pub wp_map_memory: walkers::MapMemory,
     /// Most recent click on the waypoint map (not persisted).
     #[serde(skip)]
@@ -241,7 +285,7 @@ pub struct MyApp {
     /// Whether to disable ionospheric delay correction.
     pub sim_ionospheric_disable: bool,
 
-    /// Whether to add the Saastamoinen tropospheric delay (on by default).
+    /// Whether to add the Saastamoinen tropospheric delay (off by default).
     pub sim_tropospheric_delay: bool,
 
     /// Whether to use a fixed gain instead of distance-based path loss.
@@ -435,7 +479,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_lib_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the Dynamic Mode route-preview map (not persisted).
-    #[serde(skip)]
+    #[serde(skip, default = "default_map_memory")]
     pub sim_lib_map_memory: walkers::MapMemory,
 
     // ── Route Library (ManageUmfRoutes page) ──────────────────────────────────
@@ -455,7 +499,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub lib_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the library map (not persisted).
-    #[serde(skip)]
+    #[serde(skip, default = "default_map_memory")]
     pub lib_map_memory: walkers::MapMemory,
 
     // ── Library route editor ───────────────────────────────────────────────────
@@ -469,7 +513,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub lib_edit_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the route editor map (not persisted).
-    #[serde(skip)]
+    #[serde(skip, default = "default_map_memory")]
     pub lib_edit_map_memory: walkers::MapMemory,
 
     // ── Draw Route (ManageUmfRoutes page) ─────────────────────────────────────
@@ -480,7 +524,7 @@ pub struct MyApp {
     #[serde(skip)]
     pub draw_map_tiles: Option<walkers::HttpTiles>,
     /// Pan/zoom state for the draw-route map (not persisted).
-    #[serde(skip)]
+    #[serde(skip, default = "default_map_memory")]
     pub draw_map_memory: walkers::MapMemory,
     /// Most recent click on the draw-route map, pending insertion (not persisted).
     #[serde(skip)]
@@ -504,6 +548,15 @@ impl Default for MyApp {
     fn default() -> Self {
         let (result_tx, result_rx) = mpsc::channel::<Result<usize, String>>();
         Self {
+            portable_mode: false,
+            portable_startup_mode: false,
+            portable_error: None,
+            location_lookup: None,
+            location_error: None,
+            initial_map_location: None,
+            initial_map_lookup_pending: false,
+            initial_window_fit_v2_done: false,
+            initial_window_fit_started: false,
             current_mode: AppPage::SdrGpsSimulator,
             waypoints: Vec::new(),
             waypoints_loaded: false,
@@ -524,10 +577,10 @@ impl Default for MyApp {
             end: WaypointEntry::default(),
             velocity: "3.0".to_owned(),
             map_tiles: None,
-            map_memory: walkers::MapMemory::default(),
+            map_memory: default_map_memory(),
             map_clicked: None,
             wp_map_tiles: None,
-            wp_map_memory: walkers::MapMemory::default(),
+            wp_map_memory: default_map_memory(),
             wp_map_clicked: None,
             wp_selected_row: None,
             status: AppStatus::Idle,
@@ -536,7 +589,7 @@ impl Default for MyApp {
             result_tx,
             sim_tab: SimTab::Dynamic,
             sim_last_mode: SimTab::Dynamic,
-            sim_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
+            sim_rinex_path: crate::rinex::today_multi_gnss_path(),
             sim_rinex_stale: None,
             sim_rinex_sources_open: false,
             sim_iq_dialog: None,
@@ -557,7 +610,7 @@ impl Default for MyApp {
             sim_start_time: String::new(),
             sim_time_override: false,
             sim_ionospheric_disable: false,
-            sim_tropospheric_delay: true,
+            sim_tropospheric_delay: false,
             sim_fixed_gain_enable: false,
             sim_fixed_gain: 1.0,
             sim_center_freq: 1_575_420_000,
@@ -601,7 +654,7 @@ impl Default for MyApp {
                 crate::gps_sim::InteractiveState::default(),
             )),
             sim_interactive_map_tiles: None,
-            sim_interactive_map_memory: walkers::MapMemory::default(),
+            sim_interactive_map_memory: default_map_memory(),
             sim_interactive_map_clicked: None,
             sim_interactive_map_target: None,
             sim_ppb: 0,
@@ -616,25 +669,25 @@ impl Default for MyApp {
             sim_use_galileo: false,
             sim_static_wp_selected_row: None,
             sim_static_map_tiles: None,
-            sim_static_map_memory: walkers::MapMemory::default(),
+            sim_static_map_memory: default_map_memory(),
             sim_static_map_clicked: None,
             sim_lib_selected_row: None,
             sim_lib_route_points: Vec::new(),
             sim_lib_map_tiles: None,
-            sim_lib_map_memory: walkers::MapMemory::default(),
+            sim_lib_map_memory: default_map_memory(),
             library: Vec::new(),
             library_loaded: false,
             library_selected_row: None,
             lib_route_points: Vec::new(),
             lib_map_tiles: None,
-            lib_map_memory: walkers::MapMemory::default(),
+            lib_map_memory: default_map_memory(),
             lib_edit_entry_idx: None,
             lib_edit_points: Vec::new(),
             lib_edit_map_tiles: None,
-            lib_edit_map_memory: walkers::MapMemory::default(),
+            lib_edit_map_memory: default_map_memory(),
             draw_route_points: Vec::new(),
             draw_map_tiles: None,
-            draw_map_memory: walkers::MapMemory::default(),
+            draw_map_memory: default_map_memory(),
             draw_map_clicked: None,
             draw_route_status: None,
             draw_import_dialog: None,
@@ -659,11 +712,49 @@ impl MyApp {
     /// Called once by eframe before the first frame.
     /// Restores persisted state when available.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let first_run = cc
+            .storage
+            .and_then(|storage| storage.get_string(eframe::APP_KEY))
+            .is_none();
         let mut app: Self = if let Some(storage) = cc.storage {
             eframe::get_value(storage, eframe::APP_KEY).unwrap_or_default()
         } else {
             Self::default()
         };
+        let failed_old_lookup = cc
+            .storage
+            .and_then(|storage| eframe::get_value::<LocationMigration>(storage, eframe::APP_KEY))
+            .is_some_and(|state| state.initial_map_location && !state.initial_map_lookup_pending)
+            && app.initial_map_location.is_none();
+        match crate::portable::enabled() {
+            Ok(enabled) => {
+                app.portable_mode = enabled;
+                app.portable_startup_mode = enabled;
+            }
+            Err(error) => {
+                log::error!("{error}");
+                app.portable_error = Some(UiError::diagnostic(
+                    error,
+                    "Не удалось определить переносной режим",
+                ));
+            }
+        }
+        if first_run || failed_old_lookup {
+            app.initial_map_lookup_pending = true;
+        }
+        if app.initial_map_lookup_pending {
+            let (tx, rx) = mpsc::channel();
+            let ctx = cc.egui_ctx.clone();
+            app.rt.spawn(async move {
+                let result = lookup_ip_location().await;
+                if tx.send(result).is_ok() {
+                    ctx.request_repaint();
+                }
+            });
+            app.location_lookup = Some(rx);
+        } else if let Some((lat, lon)) = app.initial_map_location {
+            app.initialize_map_centers(walkers::lat_lon(lat, lon), false);
+        }
         app.migrate_rinex_selection();
         for source in crate::rinex::gps_sources() {
             if !app.sim_rinex_gps_sources.contains(&source) {
@@ -681,6 +772,35 @@ impl MyApp {
         app
     }
 
+    pub(crate) fn initialize_map_centers(
+        &mut self,
+        position: walkers::Position,
+        include_sim: bool,
+    ) {
+        for memory in [
+            &mut self.map_memory,
+            &mut self.wp_map_memory,
+            &mut self.draw_map_memory,
+            &mut self.lib_map_memory,
+            &mut self.lib_edit_map_memory,
+            &mut self.sim_lib_map_memory,
+        ] {
+            if memory.detached().is_none() {
+                memory.center_at(position);
+            }
+        }
+        if include_sim {
+            for memory in [
+                &mut self.sim_static_map_memory,
+                &mut self.sim_interactive_map_memory,
+            ] {
+                if memory.detached().is_none() {
+                    memory.center_at(position);
+                }
+            }
+        }
+    }
+
     fn migrate_rinex_selection(&mut self) {
         let legacy = match self.sim_tab {
             SimTab::Static => self.sim_static_rinex_path.take(),
@@ -696,10 +816,47 @@ impl MyApp {
     }
 }
 
+async fn lookup_ip_location() -> Result<(f64, f64), String> {
+    #[derive(serde::Deserialize)]
+    struct Location {
+        success: bool,
+        latitude: f64,
+        longitude: f64,
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let location: Location = client
+        .get("https://ipwho.is/")
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|error| error.to_string())?
+        .json()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !location.success
+        || !(-90.0..=90.0).contains(&location.latitude)
+        || !(-180.0..=180.0).contains(&location.longitude)
+    {
+        return Err("IP location service returned invalid coordinates".to_owned());
+    }
+    Ok((location.latitude, location.longitude))
+}
+
 impl eframe::App for MyApp {
     /// Persists app state before shutdown.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, self);
+        if self.portable_mode != self.portable_startup_mode {
+            if let Err(error) = crate::portable::save_settings(self, self.portable_mode) {
+                log::error!("{error}");
+                self.portable_error =
+                    Some(UiError::diagnostic(error, "Не удалось сохранить настройки"));
+            }
+        }
     }
 
     /// Auto-saves waypoints to `waypoint.json` on exit, but only if the
@@ -924,7 +1081,7 @@ mod tests {
     #[test]
     fn old_saved_state_remains_compatible() -> Result<(), Box<dyn std::error::Error>> {
         let restored: MyApp = serde_json::from_str("{}")?;
-        assert_eq!(restored.language, Language::English);
+        assert_eq!(restored.language, Language::default());
         assert_eq!(restored.current_mode, AppPage::SdrGpsSimulator);
         assert_eq!(restored.sim_tab, SimTab::Dynamic);
         assert_eq!(restored.sim_static_alt, "10.0");
