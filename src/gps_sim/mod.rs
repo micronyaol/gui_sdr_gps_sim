@@ -59,6 +59,7 @@ pub use rinex::NavData;
 pub use sim::{
     InteractiveState, SatInfo, SimEvent, SimProgress, Simulator, SimulatorBuilder, SimulatorHandle,
 };
+pub(crate) use sim::{current_gps_time, nav_is_stale};
 pub use types::{Constellation, GpsTime, Location, StartTime, UtcDate};
 
 /// Selects where the simulator sends its IQ samples.

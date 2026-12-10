@@ -3,7 +3,7 @@
 use eframe::egui;
 
 use crate::app::MyApp;
-use crate::ui::language::{language, tr, tr_format};
+use crate::ui::language::{tr, tr_format};
 use crate::ui::widgets::{group_full_width, section_title};
 
 #[expect(
@@ -27,6 +27,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             show_rinex_file_controls(app, ui);
         });
     });
+    show_rinex_sources(app, ui);
     ui.add_space(8.0);
 
     ui.add_enabled_ui(!either_running, |ui| {
@@ -36,9 +37,6 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                 ("Download Navigation Data", "Загрузка навигационных данных"),
             );
             show_rinex_download_controls(app, ui);
-            if let Some(error) = &app.sim_rinex_dl_error {
-                ui.colored_label(egui::Color32::RED, error.text(language(ui)));
-            }
         });
     });
     ui.add_space(8.0);
@@ -524,8 +522,8 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             )
             .on_hover_text(tr(
                 ui,
-                "Daily GPS broadcast file from CDDIS (NASA).",
-                "Суточный файл навигационных данных GPS от CDDIS (NASA).",
+                "Daily GPS broadcast navigation file.",
+                "Суточный файл навигационных данных GPS.",
             ));
             ui.selectable_value(
                 &mut app.sim_rinex_format,
@@ -534,21 +532,19 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             )
             .on_hover_text(tr(
                 ui,
-                "Merged IGS broadcast file from BKG (no registration). \
-                 Contains GPS and Galileo; required for Galileo E1.",
-                "Объединённый файл навигационных данных IGS от BKG (без регистрации). \
-                 Содержит данные GPS и Galileo; необходим для Galileo E1.",
+                "Multi-GNSS navigation data, including GPS and Galileo.",
+                "Навигационные данные нескольких систем, включая GPS и Galileo.",
             ));
             let source = match app.sim_rinex_format {
                 crate::rinex::RinexFormat::Gps => tr(
                     ui,
-                    "Download the latest available GPS file from CDDIS.",
-                    "Скачать последний доступный файл GPS из CDDIS.",
+                    "Download the latest available GPS file using the configured source order.",
+                    "Скачать последний файл GPS с учётом порядка источников.",
                 ),
                 crate::rinex::RinexFormat::MultiGnss => tr(
                     ui,
-                    "Download the latest available multi-GNSS file from BKG.",
-                    "Скачать последний доступный файл для нескольких ГНСС из BKG.",
+                    "Download the latest available multi-GNSS file using the configured source order.",
+                    "Скачать последний файл нескольких ГНСС с учётом порядка источников.",
                 ),
             };
             if ui
@@ -557,6 +553,17 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 .clicked()
             {
                 app.download_rinex();
+            }
+            if ui
+                .button(tr(ui, "Sources…", "Источники…"))
+                .on_hover_text(tr(
+                    ui,
+                    "View and reorder the servers used for RINEX downloads.",
+                    "Просмотр и изменение порядка серверов загрузки RINEX.",
+                ))
+                .clicked()
+            {
+                app.sim_rinex_sources_open = true;
             }
         });
         if app.sim_rinex_download.is_some() {
@@ -568,12 +575,6 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                             .show_percentage(),
                     )
                     .on_hover_text(tr(ui, "Download progress", "Ход загрузки"));
-                    ui.label(tr_format!(
-                        ui,
-                        "{:.0}% downloaded",
-                        "Загружено {:.0}%",
-                        progress * 100.0
-                    ));
                 }
                 None => {
                     ui.label(tr(ui, "Downloading…", "Загрузка…"));
@@ -583,6 +584,81 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             ui.label(tr(ui, "Analyzing…", "Анализ…"));
         }
     });
+}
+
+fn show_rinex_sources(app: &mut MyApp, ui: &egui::Ui) {
+    if !app.sim_rinex_sources_open {
+        return;
+    }
+
+    let max_width = ui.ctx().input(|input| {
+        input
+            .viewport()
+            .monitor_size
+            .map_or_else(|| input.content_rect().width(), |size| size.x)
+            * 0.6
+    });
+    egui::Window::new(tr(
+        ui,
+        "Navigation Data Sources",
+        "Источники навигационных данных",
+    ))
+    .open(&mut app.sim_rinex_sources_open)
+    .max_width((max_width - 24.0).max(0.0))
+    .show(ui.ctx(), |ui| {
+        ui.label(tr(
+            ui,
+            "Sources are tried top to bottom for each date, starting with today (UTC).",
+            "Источники проверяются сверху вниз для каждой даты, начиная с текущей даты UTC.",
+        ));
+        egui::ScrollArea::horizontal()
+            .id_salt("rinex_source_table_scroll")
+            .max_width((max_width - 40.0).max(0.0))
+            .show(ui, |ui| {
+                egui::Grid::new("rinex_source_table")
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.label("");
+                        ui.strong(tr(ui, "Server name", "Имя сервера"));
+                        ui.strong("URL");
+                        ui.end_row();
+                        show_source_order(ui, "RINEX 2", &mut app.sim_rinex_gps_sources);
+                        show_source_order(ui, "RINEX 3", &mut app.sim_rinex_multi_sources);
+                    });
+            });
+    });
+}
+
+fn show_source_order(ui: &mut egui::Ui, title: &str, sources: &mut [crate::rinex::RinexSource]) {
+    let mut swap = None;
+    ui.label("");
+    ui.strong(title);
+    ui.label("");
+    ui.end_row();
+    for (index, source) in sources.iter().copied().enumerate() {
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(index > 0, egui::Button::new("▲"))
+                .on_hover_text(tr(ui, "Move up", "Переместить вверх"))
+                .clicked()
+            {
+                swap = Some((index, index - 1));
+            }
+            if ui
+                .add_enabled(index + 1 < sources.len(), egui::Button::new("▼"))
+                .on_hover_text(tr(ui, "Move down", "Переместить вниз"))
+                .clicked()
+            {
+                swap = Some((index, index + 1));
+            }
+        });
+        ui.label(source.name());
+        ui.hyperlink_to(source.base_url(), source.base_url());
+        ui.end_row();
+    }
+    if let Some((a, b)) = swap {
+        sources.swap(a, b);
+    }
 }
 
 /// Renders a file-selection row with a label, the selected filename, and a

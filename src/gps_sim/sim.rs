@@ -1894,17 +1894,9 @@ fn resolve_start_time(start: StartTime, nav: &NavData) -> GpsTime {
         StartTime::Gps(g) => g,
         StartTime::DateTime(d) => d.to_gps(),
         StartTime::Now => {
-            // Convert system time → GPS time.
-            // GPS epoch = Unix epoch + 315 964 800 s; add 18 s for current leap seconds.
-            let unix_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64();
-            let gps_secs = unix_secs - 315_964_800.0 + 18.0;
-            let week = (gps_secs / GpsTime::SECS_PER_WEEK) as i32;
-            let sec = gps_secs % GpsTime::SECS_PER_WEEK;
-            if week > 0 {
-                GpsTime { week, sec }
+            let now = current_gps_time();
+            if now.week > 0 {
+                now
             } else {
                 // Clock unreadable or set before 1980 — the file's own epoch is
                 // the only time reference left.
@@ -1912,6 +1904,18 @@ fn resolve_start_time(start: StartTime, nav: &NavData) -> GpsTime {
             }
         }
     }
+}
+
+/// Current system time converted to GPS time.
+pub(crate) fn current_gps_time() -> GpsTime {
+    let unix_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    let gps_secs = unix_secs - 315_964_800.0 + 18.0;
+    let week = (gps_secs / GpsTime::SECS_PER_WEEK) as i32;
+    let sec = gps_secs % GpsTime::SECS_PER_WEEK;
+    GpsTime { week, sec }
 }
 
 /// Return the GPS time of the first valid satellite in the first GPS ephemeris set.
@@ -1973,6 +1977,12 @@ fn eph_age_secs(set: &[Ephemeris], g0: GpsTime) -> Option<f64> {
     ages.get(ages.len() / 2).copied()
 }
 
+/// Returns whether the median GPS ephemeris is beyond its two-hour validity window.
+pub(crate) fn nav_is_stale(nav: &NavData, now: GpsTime) -> bool {
+    let gps = merge_eph_sets(&nav.gps, now);
+    eph_age_secs(&gps, now).is_none_or(|age| age > 2.0 * 3_600.0)
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1980,7 +1990,7 @@ mod tests {
     use super::Ephemeris;
     use super::{
         Constellation, GpsTime, NavData, SdrOutput, StartTime, eph_age_secs, merge_eph_sets,
-        resolve_start_time, select_sample_rate,
+        nav_is_stale, resolve_start_time, select_sample_rate,
     };
     use crate::gps_sim::types::IonoUtc;
 
@@ -1993,6 +2003,36 @@ mod tests {
             iono: IonoUtc::default(),
             gal_utc: Default::default(),
         }
+    }
+
+    #[test]
+    fn nav_staleness_uses_the_median_latest_ephemeris_age() {
+        let now = GpsTime {
+            week: 2_400,
+            sec: 100_000.0,
+        };
+        let eph = |age: f64| Ephemeris {
+            valid: true,
+            toe: now.add_secs(-age),
+            ..Default::default()
+        };
+        let nav = nav_with(vec![std::array::from_fn(|i| {
+            if i < 3 {
+                eph(if i == 0 { 60.0 } else { 7_201.0 })
+            } else {
+                Ephemeris::default()
+            }
+        })]);
+
+        assert!(nav_is_stale(&nav, now));
+        let fresh = nav_with(vec![std::array::from_fn(|i| {
+            if i == 0 {
+                eph(7_200.0)
+            } else {
+                Ephemeris::default()
+            }
+        })]);
+        assert!(!nav_is_stale(&fresh, now));
     }
 
     /// `StartTime::Now` must resolve to the present, not to the RINEX epoch.

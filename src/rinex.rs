@@ -3,14 +3,11 @@
 //! Both formats walk back from today one day at a time, up to
 //! `LOOKBACK_DAYS`, and stop at the first day that has a file.
 //!
-//! * [`RinexFormat::Gps`] (RINEX 2): anonymous FTPS from CDDIS
-//!   (`gdc.cddis.eosdis.nasa.gov`), run on a plain OS thread. Falls back to
-//!   HTTPS from CDDIS (`cddis.nasa.gov`) for each day.
-//! * [`RinexFormat::MultiGnss`] (RINEX 3): HTTPS from the BKG IGS archive, which
-//!   needs no registration and carries GPS + Galileo, falling back to CDDIS, see
-//!   [`download_multi_gnss`].
+//! * [`RinexFormat::Gps`] (RINEX 2): CDDIS, UCSD/SOPAC, or BKG station files.
+//! * [`RinexFormat::MultiGnss`] (RINEX 3): BKG, CDDIS, IBGE, or a BKG station.
+//!   Sources are tried in the configured order for each day.
 //!
-//! Compressed payloads are decompressed with gzip and written to the
+//! Compressed payloads are decompressed and written to the
 //! `rinex` directory under the application data root (see
 //! [`crate::paths::data_root`]).
 
@@ -19,6 +16,66 @@ use std::path::PathBuf;
 const CDDIS_HOST: &str = "gdc.cddis.eosdis.nasa.gov";
 const CDDIS_HTTPS_URL: &str = "https://cddis.nasa.gov/archive/gnss/data/daily";
 const BKG_BRDC_URL: &str = "https://igs.bkg.bund.de/root_ftp/IGS/BRDC";
+const BKG_OBS_URL: &str = "https://igs.bkg.bund.de/root_ftp/IGS/obs";
+const SOPAC_URL: &str = "https://garner.ucsd.edu/pub/rinex";
+const IBGE_URL: &str =
+    "https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3";
+
+/// A navigation data source, in user-selected priority order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RinexSource {
+    CddisFtps,
+    CddisHttps,
+    BkgMerged,
+    Ibge,
+    BkgStation,
+    SopacGps,
+    BkgGpsStations,
+}
+
+impl RinexSource {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::CddisFtps => "CDDIS (NASA) — FTPS",
+            Self::CddisHttps => "CDDIS (NASA) — HTTPS",
+            Self::BkgMerged => "BKG — merged",
+            Self::Ibge => "IBGE — merged",
+            Self::BkgStation => "BKG — ABPO station",
+            Self::SopacGps => "UCSD SOPAC — merged",
+            Self::BkgGpsStations => "BKG — GPS stations",
+        }
+    }
+
+    pub(crate) const fn base_url(self) -> &'static str {
+        match self {
+            Self::CddisFtps => "ftps://gdc.cddis.eosdis.nasa.gov/pub/gps/data/daily/",
+            Self::CddisHttps => CDDIS_HTTPS_URL,
+            Self::BkgMerged => BKG_BRDC_URL,
+            Self::Ibge => IBGE_URL,
+            Self::BkgStation => BKG_OBS_URL,
+            Self::SopacGps => SOPAC_URL,
+            Self::BkgGpsStations => BKG_OBS_URL,
+        }
+    }
+}
+
+pub(crate) fn gps_sources() -> Vec<RinexSource> {
+    vec![
+        RinexSource::CddisFtps,
+        RinexSource::CddisHttps,
+        RinexSource::SopacGps,
+        RinexSource::BkgGpsStations,
+    ]
+}
+
+pub(crate) fn multi_sources() -> Vec<RinexSource> {
+    vec![
+        RinexSource::BkgMerged,
+        RinexSource::CddisHttps,
+        RinexSource::Ibge,
+        RinexSource::BkgStation,
+    ]
+}
 
 /// Days to walk back from today before giving up.
 const LOOKBACK_DAYS: u64 = 7;
@@ -110,6 +167,7 @@ async fn fetch_gz(
     url: &str,
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<Option<Vec<u8>>, String> {
+    progress(0, 0);
     log::info!("Downloading RINEX from {url}");
     let response = client
         .get(url)
@@ -153,6 +211,10 @@ fn decode_rinex_payload(payload: &[u8]) -> Result<Vec<u8>, String> {
             .map_err(|e| format!("Gzip decompress: {e}"))?;
         return Ok(content);
     }
+    if payload.starts_with(&[0x1f, 0x9d]) {
+        return lzw_z::decompress_slice(payload)
+            .map_err(|e| format!("Unix compress decompress: {e}"));
+    }
     let header: Vec<u8> = payload.iter().take(4096).copied().collect();
     if header
         .windows(b"RINEX VERSION / TYPE".len())
@@ -161,7 +223,7 @@ fn decode_rinex_payload(payload: &[u8]) -> Result<Vec<u8>, String> {
         return Ok(payload.to_vec());
     }
     Err(format!(
-        "Downloaded payload is neither gzip nor a RINEX navigation file ({} bytes)",
+        "Downloaded payload is neither gzip, Unix compress, nor a RINEX navigation file ({} bytes)",
         payload.len()
     ))
 }
@@ -177,11 +239,11 @@ fn write_rinex(name: &str, content: &[u8]) -> Result<PathBuf, String> {
 
 /// Blocking GPS (RINEX 2) download — called from a `std::thread::spawn` thread.
 ///
-/// Walks back from `doy`/`year` to the newest day that has a file. Each day is
-/// tried over CDDIS FTPS first, then over CDDIS HTTPS.
+/// Walks back from `doy`/`year`, trying the configured sources for each day.
 pub(crate) fn blocking_download_gps(
     doy: u32,
     year: u32,
+    sources: &[RinexSource],
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
     let date = date_of(year, doy)?;
@@ -194,36 +256,68 @@ pub(crate) fn blocking_download_gps(
     let mut last_payload_error = None;
     for back in 0..=LOOKBACK_DAYS {
         let (day_doy, day_year) = day_back(date, back)?;
-        let name = filename(day_doy, day_year, RinexFormat::Gps);
-        match ftp_gps_gz(day_doy, day_year, progress) {
-            Ok(payload) => match decode_rinex_payload(&payload) {
-                Ok(content) => return write_rinex(&name, &content),
-                Err(error) => {
-                    log::warn!("Invalid RINEX payload from FTPS: {error}; trying HTTPS");
-                    last_payload_error = Some(error);
+        for source in sources {
+            if *source == RinexSource::CddisFtps {
+                match ftp_gps_gz(day_doy, day_year, progress) {
+                    Ok(payload) => match decode_rinex_payload(&payload) {
+                        Ok(content) => {
+                            let name = filename(day_doy, day_year, RinexFormat::Gps);
+                            return write_rinex(&name, &content);
+                        }
+                        Err(error) => {
+                            log::warn!("Invalid RINEX payload from {}: {error}", source.name());
+                            last_payload_error = Some(error);
+                        }
+                    },
+                    Err(error) => log::warn!("{error}"),
                 }
-            },
-            Err(error) => log::warn!("{error}; trying HTTPS"),
-        }
-        let url = format!("{CDDIS_HTTPS_URL}/{day_year}/brdc/{name}.gz");
-        match runtime.block_on(fetch_gz(&client, &url, progress)) {
-            Ok(Some(payload)) => match decode_rinex_payload(&payload) {
-                Ok(content) => return write_rinex(&name, &content),
-                Err(error) => {
-                    log::warn!("Invalid RINEX payload from HTTPS: {error}");
-                    last_payload_error = Some(error);
+                continue;
+            }
+            for (name, url) in gps_candidates(*source, day_doy, day_year) {
+                match runtime.block_on(fetch_gz(&client, &url, progress)) {
+                    Ok(Some(payload)) => match decode_rinex_payload(&payload) {
+                        Ok(content) => return write_rinex(&name, &content),
+                        Err(error) => {
+                            log::warn!("Invalid RINEX payload from '{url}': {error}");
+                            last_payload_error = Some(error);
+                        }
+                    },
+                    Ok(None) => {}
+                    Err(error) => log::warn!("{error}"),
                 }
-            },
-            Ok(None) => {}
-            Err(error) => log::warn!("{error}"),
+            }
         }
     }
     if let Some(error) = last_payload_error {
         return Err(format!("Downloaded file could not be decoded: {error}"));
     }
     Err(format!(
-        "CDDIS has no GPS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it"
+        "No GPS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it from the configured sources"
     ))
+}
+
+fn gps_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, String)> {
+    match source {
+        RinexSource::CddisHttps => {
+            let name = filename(doy, year, RinexFormat::Gps);
+            let url = format!("{CDDIS_HTTPS_URL}/{year}/brdc/{name}.gz");
+            vec![(name, url)]
+        }
+        RinexSource::SopacGps => {
+            let name = format!("auto{doy:03}0.{:02}n", year % 100);
+            let url = format!("{SOPAC_URL}/{year}/{doy:03}/{name}.Z");
+            vec![(name, url)]
+        }
+        RinexSource::BkgGpsStations => ["bjfs", "cags", "chum", "cit1"]
+            .iter()
+            .map(|station| {
+                let name = format!("{station}{doy:03}0.{:02}n", year % 100);
+                let url = format!("{BKG_OBS_URL}/{year}/{doy:03}/{name}.gz");
+                (name, url)
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Fetches the gzip-compressed GPS broadcast file for one day over CDDIS FTPS.
@@ -237,6 +331,7 @@ fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Resul
 
     use suppaftp::{NativeTlsConnector, NativeTlsFtpStream};
 
+    progress(0, 0);
     date_of(year, doy)?;
 
     log::info!("Connecting to CDDIS FTPS for GPS broadcast data");
@@ -335,13 +430,12 @@ fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Resul
 
 /// Downloads the newest multi-GNSS broadcast file (GPS + Galileo, RINEX 3).
 ///
-/// Walks back from `doy`/`year`. For each day, the final IGS file is tried
-/// first, then the real-time merged files, which exist before the final one is
-/// published. Each file is tried on BKG, then on CDDIS HTTPS. Errors and 404s
-/// move on to the next candidate.
+/// Walks back from `doy`/`year`, trying the configured sources for each day.
+/// Merged sources try the final IGS file before the real-time files.
 pub(crate) async fn download_multi_gnss(
     doy: u32,
     year: u32,
+    sources: &[RinexSource],
     progress: &mut impl FnMut(u64, u64),
 ) -> Result<PathBuf, String> {
     let date = date_of(year, doy)?;
@@ -350,14 +444,9 @@ pub(crate) async fn download_multi_gnss(
     let mut last_payload_error = None;
     for back in 0..=LOOKBACK_DAYS {
         let (day_doy, day_year) = day_back(date, back)?;
-        for prefix in MULTI_GNSS_PREFIXES {
-            let name = multi_gnss_name(prefix, day_doy, day_year);
-            let urls = [
-                format!("{BKG_BRDC_URL}/{day_year}/{day_doy:03}/{name}.gz"),
-                format!("{CDDIS_HTTPS_URL}/{day_year}/brdc/{name}.gz"),
-            ];
-            for url in &urls {
-                match fetch_gz(&client, url, progress).await {
+        for source in sources {
+            for (name, url) in multi_candidates(*source, day_doy, day_year) {
+                match fetch_gz(&client, &url, progress).await {
                     Ok(Some(payload)) => match decode_rinex_payload(&payload) {
                         Ok(content) => return write_rinex(&name, &content),
                         Err(error) => {
@@ -375,13 +464,69 @@ pub(crate) async fn download_multi_gnss(
         return Err(format!("Downloaded file could not be decoded: {error}"));
     }
     Err(format!(
-        "No multi-GNSS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it on BKG or CDDIS"
+        "No multi-GNSS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it from the configured sources"
     ))
+}
+
+fn multi_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, String)> {
+    match source {
+        RinexSource::BkgMerged | RinexSource::CddisHttps => MULTI_GNSS_PREFIXES
+            .iter()
+            .map(|prefix| {
+                let name = multi_gnss_name(prefix, doy, year);
+                let url = if source == RinexSource::BkgMerged {
+                    format!("{BKG_BRDC_URL}/{year}/{doy:03}/{name}.gz")
+                } else {
+                    format!("{CDDIS_HTTPS_URL}/{year}/brdc/{name}.gz")
+                };
+                (name, url)
+            })
+            .collect(),
+        RinexSource::Ibge => {
+            let name = multi_gnss_name("BRDC00IGS_R", doy, year);
+            let url = format!("{IBGE_URL}/{year}/orbitas/{name}.gz");
+            vec![(name, url)]
+        }
+        RinexSource::BkgStation => {
+            let name = format!("ABPO00MDG_R_{year}{doy:03}0000_01D_MN.rnx");
+            let url = format!("{BKG_OBS_URL}/{year}/{doy:03}/{name}.gz");
+            vec![(name, url)]
+        }
+        RinexSource::CddisFtps | RinexSource::SopacGps | RinexSource::BkgGpsStations => Vec::new(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RinexFormat, decode_rinex_payload, filename};
+    use super::{
+        RinexFormat, RinexSource, decode_rinex_payload, filename, gps_candidates, multi_candidates,
+    };
+
+    #[test]
+    fn gps_mirrors_use_their_archive_layouts() {
+        let sopac = gps_candidates(RinexSource::SopacGps, 344, 2026);
+        assert!(sopac.first().is_some_and(|(name, url)| {
+            name == "auto3440.26n" && url.ends_with("/2026/344/auto3440.26n.Z")
+        }));
+        let bkg = gps_candidates(RinexSource::BkgGpsStations, 343, 2026);
+        assert!(bkg.first().is_some_and(|(name, url)| {
+            name == "bjfs3430.26n" && url.ends_with("/2026/343/bjfs3430.26n.gz")
+        }));
+    }
+
+    #[test]
+    fn alternate_sources_use_their_archive_layouts() {
+        let ibge = multi_candidates(RinexSource::Ibge, 343, 2026);
+        assert!(ibge.first().is_some_and(|(name, url)| {
+            name == "BRDC00IGS_R_20263430000_01D_MN.rnx"
+                && url.ends_with("/2026/orbitas/BRDC00IGS_R_20263430000_01D_MN.rnx.gz")
+        }));
+        let station = multi_candidates(RinexSource::BkgStation, 343, 2026);
+        assert!(station.first().is_some_and(|(name, url)| {
+            name == "ABPO00MDG_R_20263430000_01D_MN.rnx"
+                && url.ends_with("/2026/343/ABPO00MDG_R_20263430000_01D_MN.rnx.gz")
+        }));
+    }
 
     #[test]
     fn download_names_match_format() {
@@ -417,6 +562,6 @@ mod tests {
     fn rinex_payload_rejects_non_rinex_http_errors() {
         let error = decode_rinex_payload(b"<html>not found</html>")
             .expect_err("HTML error responses are not RINEX");
-        assert!(error.contains("neither gzip nor a RINEX"));
+        assert!(error.contains("neither gzip"));
     }
 }

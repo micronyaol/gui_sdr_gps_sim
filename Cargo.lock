@@ -2217,7 +2217,7 @@ dependencies = [
 
 [[package]]
 name = "gui_sdr_gps_sim"
-version = "1.1.8+14"
+version = "1.2.1+20"
 dependencies = [
  "approx",
  "chrono",
@@ -2233,6 +2233,7 @@ dependencies = [
  "geo",
  "image",
  "log",
+ "newtua-lzw-z",
  "nusb",
  "reqwest 0.13.2",
  "rfd",
@@ -3363,6 +3364,12 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "newtua-lzw-z"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26065957b43205ad861c0e90268eb50fe550c26790abc855fc861edcc7ed28a8"
 
 [[package]]
 name = "nohash-hasher"

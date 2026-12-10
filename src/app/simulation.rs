@@ -8,16 +8,40 @@ use std::sync::mpsc;
 use crate::app::MyApp;
 
 impl MyApp {
+    /// Clear a selected navigation file that has been removed from disk.
+    pub(crate) fn clear_missing_rinex(&mut self) {
+        if let Some(path) = &self.sim_rinex_path {
+            if matches!(path.try_exists(), Ok(false)) {
+                log::warn!("Selected RINEX file no longer exists: {}", path.display());
+                self.sim_rinex_path = None;
+                self.sim_rinex_constellations_initialized = false;
+                self.sim_rinex_stale = Some(true);
+            }
+        }
+    }
+
     /// Analyze a selected navigation file off the UI thread.
-    pub(crate) fn analyze_rinex(&mut self, path: std::path::PathBuf) {
+    pub(crate) fn analyze_rinex(
+        &mut self,
+        path: std::path::PathBuf,
+        initialize_constellations: bool,
+    ) {
         let (tx, rx) = mpsc::channel();
         self.sim_rinex_analysis = Some(rx);
         self.sim_rinex_dl_error = None;
+        self.sim_rinex_stale = None;
         std::thread::spawn(move || {
             let result = crate::gps_sim::rinex::load(&path.to_string_lossy())
                 .map(|nav| {
                     let galileo = nav.galileo.iter().flatten().any(|e| e.valid);
-                    crate::app::RinexSelection { path, galileo }
+                    let stale =
+                        crate::gps_sim::nav_is_stale(&nav, crate::gps_sim::current_gps_time());
+                    crate::app::RinexSelection {
+                        path,
+                        galileo,
+                        stale,
+                        initialize_constellations,
+                    }
                 })
                 .map_err(|error| error.to_string());
             if tx.send(result).is_err() {
@@ -26,10 +50,31 @@ impl MyApp {
         });
     }
 
-    pub(crate) fn apply_rinex_selection(&mut self, path: std::path::PathBuf, galileo: bool) {
-        self.sim_rinex_path = Some(path);
-        self.sim_use_galileo = galileo;
+    pub(crate) fn apply_rinex_selection(&mut self, selection: crate::app::RinexSelection) {
+        self.sim_rinex_path = Some(selection.path);
+        if selection.initialize_constellations {
+            self.sim_use_galileo = selection.galileo;
+        }
         self.sim_rinex_constellations_initialized = true;
+        self.sim_rinex_stale = Some(selection.stale);
+    }
+
+    /// Update the selected file from the source matching its RINEX version.
+    pub(crate) fn update_rinex(&mut self) {
+        self.sim_rinex_format =
+            self.sim_rinex_path
+                .as_deref()
+                .map_or(self.sim_rinex_format, |path| {
+                    let name = path.file_name().map_or_else(String::new, |name| {
+                        name.to_string_lossy().to_ascii_uppercase()
+                    });
+                    if name.ends_with(".RNX") || name.ends_with(".RNX.GZ") {
+                        crate::rinex::RinexFormat::MultiGnss
+                    } else {
+                        crate::rinex::RinexFormat::Gps
+                    }
+                });
+        self.download_rinex();
     }
 
     /// Starts a RINEX download for the selected format.
@@ -44,6 +89,7 @@ impl MyApp {
         let (doy, year) = crate::rinex::today_doy_year();
         match self.sim_rinex_format {
             crate::rinex::RinexFormat::Gps => {
+                let sources = self.sim_rinex_gps_sources.clone();
                 // Use a plain OS thread rather than Tokio's spawn_blocking.  On
                 // Windows, spawn_blocking threads can interact with the SChannel TLS
                 // certificate-verification machinery (CRL/OCSP via WinHTTP/COM),
@@ -60,8 +106,12 @@ impl MyApp {
                             log::debug!("RINEX download progress receiver was dropped");
                         }
                     };
-                    let result =
-                        crate::rinex::blocking_download_gps(doy, year, &mut report_progress);
+                    let result = crate::rinex::blocking_download_gps(
+                        doy,
+                        year,
+                        &sources,
+                        &mut report_progress,
+                    );
                     if tx
                         .send(crate::app::RinexDownloadEvent::Finished(result))
                         .is_err()
@@ -71,6 +121,7 @@ impl MyApp {
                 });
             }
             crate::rinex::RinexFormat::MultiGnss => {
+                let sources = self.sim_rinex_multi_sources.clone();
                 self.rt.spawn(async move {
                     let progress_tx = tx.clone();
                     let mut report_progress = move |downloaded, total| {
@@ -81,8 +132,13 @@ impl MyApp {
                             log::debug!("RINEX download progress receiver was dropped");
                         }
                     };
-                    let result =
-                        crate::rinex::download_multi_gnss(doy, year, &mut report_progress).await;
+                    let result = crate::rinex::download_multi_gnss(
+                        doy,
+                        year,
+                        &sources,
+                        &mut report_progress,
+                    )
+                    .await;
                     if tx
                         .send(crate::app::RinexDownloadEvent::Finished(result))
                         .is_err()

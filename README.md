@@ -72,7 +72,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | **HackRF output** | Transmit directly via a connected HackRF One |
 | **IQ file output** | Save raw 8-bit IQ samples to a binary file for offline use |
 | **UDP / TCP streaming** | Stream IQ samples over the network for GNU Radio or other tools |
-| **RINEX download** | Download today's broadcast ephemeris: GPS RINEX 2 from NASA CDDIS, multi-GNSS RINEX 3 from the BKG IGS archive |
+| **RINEX download** | Download broadcast ephemerides from configurable GPS RINEX 2 and multi-GNSS RINEX 3 sources |
 | **Advanced signal control** | Constellation selection, ionospheric model, elevation mask, PRN blocking, oscillator offset, leap seconds, fixed gain |
 
 ---
@@ -192,8 +192,9 @@ Simulates a receiver moving along a route loaded from a CSV file.
 **Steps:**
 
 1. **RINEX navigation file** — the **RINEX Navigation Data** group at the top of the Settings tab selects a `.nav` / `.rnx` file or downloads a broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `rinex/` in the [data directory](#where-files-are-stored).
-   - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/).
-   - **RINEX 3 multi-GNSS** downloads from the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/) over HTTPS (no registration). It contains GPS and Galileo. Today's file is the real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` file replaces it once published. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
+   - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or [BKG GPS stations](https://igs.bkg.bund.de/root_ftp/IGS/obs/). BKG station files may be less complete than merged files.
+   - **RINEX 3 multi-GNSS** uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
+   - **Sources…** changes the saved source priority separately for each format. For each UTC day, starting with today and going back up to seven days, the app tries sources in that order; it stops at the first successful download.
    The format choice controls downloads only; it does not change the selected file.
 
 2. **Select a route** — either:

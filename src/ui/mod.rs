@@ -17,6 +17,7 @@ use eframe::egui;
 
 use crate::app::{AppStatus, MyApp, RinexDownloadEvent, UiError};
 use crate::ui::chrome::{show_central_panel, show_nav_panel};
+use crate::ui::language::{language as ui_language, tr};
 
 /// Main render entry point — called every frame from `eframe::App::update`.
 #[expect(
@@ -24,6 +25,7 @@ use crate::ui::chrome::{show_central_panel, show_nav_panel};
     reason = "top-level update polls multiple independent background tasks and then delegates to page renderers"
 )]
 pub fn update(app: &mut MyApp, ctx: &egui::Context) {
+    app.clear_missing_rinex();
     // Poll the background pipeline task for a finished result.
     if let Ok(result) = app.result_rx.try_recv() {
         app.status = match result {
@@ -66,7 +68,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     if let Some(rx) = &app.sim_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
             if let Some(path) = path {
-                app.analyze_rinex(path);
+                app.analyze_rinex(path, true);
             }
             app.sim_rinex_dialog = None;
         }
@@ -123,10 +125,8 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         loop {
             match rx.try_recv() {
                 Ok(RinexDownloadEvent::Progress { downloaded, total }) => {
-                    if total > 0 {
-                        app.sim_rinex_progress =
-                            Some((downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32);
-                    }
+                    app.sim_rinex_progress = (total > 0)
+                        .then(|| (downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32);
                 }
                 Ok(RinexDownloadEvent::Finished(result)) => {
                     download_finished = Some(result);
@@ -144,7 +144,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         app.sim_rinex_download = None;
         app.sim_rinex_progress = None;
         match result {
-            Ok(path) => app.analyze_rinex(path),
+            Ok(path) => app.analyze_rinex(path, true),
             Err(error) => {
                 app.sim_rinex_dl_error =
                     Some(UiError::diagnostic(error, "Не удалось скачать файл RINEX"));
@@ -167,11 +167,12 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     if let Some(rx) = &app.sim_rinex_analysis {
         match rx.try_recv() {
             Ok(Ok(selection)) => {
-                app.apply_rinex_selection(selection.path, selection.galileo);
+                app.apply_rinex_selection(selection);
                 app.sim_rinex_analysis = None;
                 ctx.request_repaint();
             }
             Ok(Err(error)) => {
+                app.sim_rinex_stale = Some(true);
                 app.sim_rinex_dl_error = Some(UiError::new(
                     format!("Could not analyze RINEX file: {error}"),
                     format!("Не удалось проанализировать файл RINEX: {error}"),
@@ -180,6 +181,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                 ctx.request_repaint();
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                app.sim_rinex_stale = Some(true);
                 app.sim_rinex_dl_error = Some(UiError::new(
                     "RINEX analysis stopped unexpectedly",
                     "Анализ файла RINEX неожиданно прервался.",
@@ -256,7 +258,108 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     language::set_language(ctx, app.language);
     update_map_theme(app, ctx);
     show_nav_panel(app, ctx);
+    show_status_bar(app, ctx);
     show_central_panel(app, ctx);
+}
+
+fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
+    egui::TopBottomPanel::bottom("app_status_bar")
+        .resizable(false)
+        .show(ctx, |ui| {
+            ui.columns(2, |columns| {
+                let [left, right] = columns else {
+                    return;
+                };
+                left.horizontal_wrapped(|ui| {
+                    let mut has_status = false;
+                    let lang = ui_language(ui);
+                    if let Some(error) = &app.sim_rinex_dl_error {
+                        ui.colored_label(
+                            egui::Color32::RED,
+                            format!("RINEX: {}", error.text(lang)),
+                        );
+                        has_status = true;
+                    }
+                    if let Some(error) = &app.draw_route_status {
+                        if has_status {
+                            ui.separator();
+                        }
+                        ui.colored_label(
+                            egui::Color32::RED,
+                            format!("Route import: {}", error.text(lang)),
+                        );
+                        has_status = true;
+                    }
+                    if let AppStatus::Error(error) = &app.status {
+                        if has_status {
+                            ui.separator();
+                        }
+                        ui.colored_label(
+                            egui::Color32::RED,
+                            format!("Route: {}", error.text(lang)),
+                        );
+                    }
+                });
+                right.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut has_status = false;
+                    if app.sim_rinex_stale == Some(true) {
+                        let running = app.sim_thread.is_some()
+                            || app.sim_static_thread.is_some()
+                            || app.sim_interactive_thread.is_some();
+                        let busy =
+                            app.sim_rinex_download.is_some() || app.sim_rinex_analysis.is_some();
+                        let update_label = if busy {
+                            tr(ui, "Updating…", "Обновление…")
+                        } else {
+                            tr(ui, "Update", "Обновить")
+                        };
+                        if ui
+                            .add_enabled(!running && !busy, egui::Button::new(update_label))
+                            .clicked()
+                        {
+                            app.update_rinex();
+                        }
+                        ui.colored_label(
+                            egui::Color32::GOLD,
+                            tr(
+                                ui,
+                                "RINEX data is missing or out of date",
+                                "Данные RINEX отсутствуют или устарели",
+                            ),
+                        );
+                        has_status = true;
+                    }
+                    if app.sim_rinex_download.is_some() {
+                        if has_status {
+                            ui.separator();
+                        }
+                        if let Some(progress) = app.sim_rinex_progress {
+                            ui.add(
+                                egui::ProgressBar::new(progress)
+                                    .desired_width(100.0)
+                                    .show_percentage(),
+                            );
+                        } else {
+                            ui.label(tr(ui, "Downloading…", "Загрузка…"));
+                        }
+                        has_status = true;
+                    } else if app.sim_rinex_analysis.is_some() {
+                        if has_status {
+                            ui.separator();
+                        }
+                        ui.label(tr(
+                            ui,
+                            "Analyzing navigation data…",
+                            "Анализ навигационных данных…",
+                        ));
+                        has_status = true;
+                    }
+                    if !has_status {
+                        ui.weak(tr(ui, "Ready", "Готово"));
+                    }
+                });
+            });
+        });
 }
 
 fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {

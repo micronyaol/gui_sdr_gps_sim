@@ -25,6 +25,8 @@ pub(crate) use state::{Language, UiError};
 pub struct RinexSelection {
     pub(crate) path: PathBuf,
     pub(crate) galileo: bool,
+    pub(crate) stale: bool,
+    pub(crate) initialize_constellations: bool,
 }
 
 pub enum RinexDownloadEvent {
@@ -180,12 +182,24 @@ pub struct MyApp {
     /// Path to the RINEX navigation file.
     pub sim_rinex_path: Option<PathBuf>,
 
+    /// Whether the selected RINEX file's ephemeris is more than two hours old.
+    #[serde(skip)]
+    pub sim_rinex_stale: Option<bool>,
+
+    /// Whether to show direct navigation-data source URLs.
+    #[serde(skip)]
+    pub sim_rinex_sources_open: bool,
+
     /// Pending IQ output file-dialog receiver (not persisted).
     #[serde(skip)]
     pub sim_iq_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
 
     /// Format selected for the next global RINEX download.
     pub sim_rinex_format: crate::rinex::RinexFormat,
+
+    /// Ordered sources for each supported RINEX format.
+    pub sim_rinex_gps_sources: Vec<crate::rinex::RinexSource>,
+    pub sim_rinex_multi_sources: Vec<crate::rinex::RinexSource>,
 
     /// Whether constellation selection has been initialized for the saved file.
     pub sim_rinex_constellations_initialized: bool,
@@ -523,8 +537,12 @@ impl Default for MyApp {
             sim_tab: SimTab::Dynamic,
             sim_last_mode: SimTab::Dynamic,
             sim_rinex_path: crate::rinex::today_rinex_path().filter(|p| p.exists()),
+            sim_rinex_stale: None,
+            sim_rinex_sources_open: false,
             sim_iq_dialog: None,
             sim_rinex_format: crate::rinex::RinexFormat::default(),
+            sim_rinex_gps_sources: crate::rinex::gps_sources(),
+            sim_rinex_multi_sources: crate::rinex::multi_sources(),
             sim_rinex_constellations_initialized: false,
             sim_rinex_analysis: None,
             sim_motion_path: None,
@@ -647,10 +665,16 @@ impl MyApp {
             Self::default()
         };
         app.migrate_rinex_selection();
-        if !app.sim_rinex_constellations_initialized {
-            if let Some(path) = app.sim_rinex_path.clone() {
-                app.analyze_rinex(path);
+        for source in crate::rinex::gps_sources() {
+            if !app.sim_rinex_gps_sources.contains(&source) {
+                app.sim_rinex_gps_sources.push(source);
             }
+        }
+        app.clear_missing_rinex();
+        if let Some(path) = app.sim_rinex_path.clone() {
+            app.analyze_rinex(path, !app.sim_rinex_constellations_initialized);
+        } else {
+            app.sim_rinex_stale = Some(true);
         }
         let current_mode = app.current_mode;
         crate::ui::chrome::navigate(&mut app, current_mode);
@@ -696,6 +720,26 @@ impl eframe::App for MyApp {
 mod tests {
     use super::{AppPage, Language, MyApp, SimTab};
     use std::path::PathBuf;
+
+    #[test]
+    fn missing_selected_rinex_is_cleared() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("navigation.rnx");
+        std::fs::write(&path, "navigation data")?;
+        let mut app = MyApp {
+            sim_rinex_path: Some(path.clone()),
+            sim_rinex_constellations_initialized: true,
+            ..MyApp::default()
+        };
+        app.clear_missing_rinex();
+        assert_eq!(app.sim_rinex_path.as_ref(), Some(&path));
+        std::fs::remove_file(path)?;
+        app.clear_missing_rinex();
+        assert!(app.sim_rinex_path.is_none());
+        assert_eq!(app.sim_rinex_stale, Some(true));
+        assert!(!app.sim_rinex_constellations_initialized);
+        Ok(())
+    }
 
     #[test]
     fn simulation_selections_survive_restart() -> Result<(), Box<dyn std::error::Error>> {
@@ -827,7 +871,7 @@ mod tests {
             }
             let path = dir.path().join("navigation.rnx");
             std::fs::write(&path, data)?;
-            app.analyze_rinex(path.clone());
+            app.analyze_rinex(path.clone(), true);
             let result = app
                 .sim_rinex_analysis
                 .take()
@@ -835,7 +879,7 @@ mod tests {
                 .recv_timeout(std::time::Duration::from_secs(10))?
                 .map_err(std::io::Error::other)?;
             assert_eq!(result.galileo, expected);
-            app.apply_rinex_selection(result.path, result.galileo);
+            app.apply_rinex_selection(result);
             assert_eq!(app.sim_rinex_path.as_ref(), Some(&path));
         }
         app.sim_use_galileo = true;
@@ -843,7 +887,7 @@ mod tests {
         assert!(restored.sim_rinex_constellations_initialized);
         assert!(restored.sim_use_galileo);
 
-        app.analyze_rinex(dir.path().join("missing.rnx"));
+        app.analyze_rinex(dir.path().join("missing.rnx"), true);
         let error = app
             .sim_rinex_analysis
             .take()

@@ -500,10 +500,6 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
                 }
             });
 
-            if let Some(err) = &app.draw_route_status {
-                ui.colored_label(egui::Color32::RED, err.text(language(ui)));
-            }
-
             ui.separator();
 
             ui.separator();
@@ -557,10 +553,6 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
                 ui.label(point_count(ui, n, true));
             }
 
-            if let Some(err) = &app.draw_route_status {
-                ui.colored_label(egui::Color32::RED, err.text(language(ui)));
-            }
-
             ui.separator();
 
             show_velocity(ui, &mut app.velocity);
@@ -609,13 +601,7 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
                 ),
             );
         }
-        AppStatus::Error(msg) => {
-            let msg = msg.text(language(ui));
-            ui.colored_label(
-                egui::Color32::RED,
-                tr_format!(ui, "Error: {msg}", "Ошибка: {msg}"),
-            );
-        }
+        AppStatus::Error(_) => {}
     }
 }
 
