@@ -39,7 +39,7 @@ version-increment script. On Windows run `.\build.ps1 dev`; on Linux/macOS run
 
 ## Architecture
 
-Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.88**, edition **2024**. Default window size is **1100×750**, minimum **700×500**.
+Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.88**, edition **2024**. Requested initial window size is **1100×750**; eframe clamps it to the monitor size, with no fixed minimum.
 
 **Module layout:**
 
@@ -229,6 +229,7 @@ Page functions live in one module per page and are `pub(crate)`; the actions str
 **Persistence:**
 
 - `MyApp` serialises via serde; eframe restores it on startup via `eframe::get_value`.
+- Settings use eframe's default `app.ron` location unless a `portable` file is next to the executable; in portable mode, eframe loads and saves `<executable directory>/app.ron`.
 - Fields tagged `#[serde(skip)]` (`status`, `rt`, `result_rx`, `result_tx`) are re-created fresh in `Default::default()`.
 - Waypoints persist in `<data root>/waypoint/`; route files in `<data root>/route/`; downloaded RINEX nav files in `<data root>/rinex/`.
 - The **data root** is resolved once per process by `paths::data_root()` and cached in a `OnceLock`. It is the first *writable* candidate of: `$GUI_SDR_GPS_SIM_DATA_DIR` → the current working directory (unless it is a filesystem root or lives under `%SystemRoot%`) → the executable's own directory (skipped inside a macOS `.app` bundle) → `eframe::storage_dir("Gui SDR GPS Sim")`. Writability is probed by creating a real file, because a Windows directory can be listable and still reject writes. Never resolve a data directory against `current_dir()` alone: a launcher that specifies no working directory starts the process in `C:\Windows\system32`, where every directory creation failed with *"Access denied. (os error 5)"*.
