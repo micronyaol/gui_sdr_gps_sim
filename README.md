@@ -36,13 +36,13 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
    - [Simulator settings](#simulator-settings)
    - [Constellations](#constellations)
    - [SDR output options](#sdr-output-options)
-8. [Create UMF Route](#create-umf-route)
+8. [Create Route](#create-route)
    - [BRouter API](#brouter-api)
    - [GeoJSON file](#geojson-file)
    - [Draw on map](#draw-on-map)
    - [GPX / KML import](#gpx--kml-import)
 9. [Manage Waypoints](#manage-waypoints)
-10. [Manage UMF Routes](#manage-umf-routes)
+10. [Route Library](#route-library)
 11. [Verifying a capture](#verifying-a-capture)
 12. [GNU Radio flow graphs](#gnu-radio-flow-graphs)
 13. [File layout](#file-layout)
@@ -169,7 +169,7 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 2. **Select a RINEX file** — in **GPS L1 C/A Simulator → Settings → RINEX Navigation Data**, browse for a navigation file or download today's GPS RINEX 2 (CDDIS) or multi-GNSS RINEX 3 (BKG) file.
 
    Download it *shortly before you transmit*. An ephemeris is only valid for about two hours either side of its reference time — beyond that a strict receiver discards it and will never report a position, however clean the signal looks. The app warns you when the file it loaded is more than two hours stale.
-3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the public BRouter service, set a speed, and click *Generate User Motion File*.
+3. **Create a route** (optional for static mode) — go to **Create Route**, draw a path on the map or fetch one from the public BRouter service, set a speed, and click *Generate Route CSV*.
 4. **Select the route** — back on the GPS Simulator page, click the route in the Route Library table.
 5. **Click Start** — the simulation begins. Watch the position marker move along the route on the live map.
 6. **Check your GNSS receiver** — it should start acquiring satellites and reporting a position within 30–60 seconds, depending on the device. Multi-constellation receivers may acquire faster thanks to the additional Galileo signals.
@@ -187,7 +187,7 @@ Navigate to the **GPS Simulator** page using the left sidebar. The page has four
 
 ### Dynamic mode
 
-Simulates a receiver moving along a pre-recorded UMF motion file.
+Simulates a receiver moving along a route loaded from a CSV file.
 
 **Steps:**
 
@@ -198,7 +198,7 @@ Simulates a receiver moving along a pre-recorded UMF motion file.
 
 2. **Select a route** — either:
    - Click a row in the **Route Library** table to auto-fill the path and preview the route on the map, or
-   - Click *Browse* next to *Motion CSV* to pick any UMF `.csv` file manually.
+   - Click *Browse* next to *Route CSV* to select a compatible `.csv` file manually.
 
 3. Click **Start**. The live map shows the current simulated position moving along the route. A progress bar and bytes-sent counter update in real time.
 
@@ -309,16 +309,16 @@ Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ
 
 ---
 
-## Create UMF Route
+## Create Route
 
-A **UMF (User Motion File)** is a CSV file with one receiver position every 100 ms. The GPS simulator reads this file to know where the simulated receiver is at each moment.
+A **route CSV** is a motion file with one simulated receiver position every 100 ms. Each row contains the time in seconds followed by the Earth-centered, Earth-fixed (ECEF) X, Y, and Z coordinates in meters.
 
-Navigate to **Create UMF Route** using the left sidebar.
+Navigate to **Create Route** using the left sidebar.
 
 **Before generating:**
 1. Enter a **Route name** — becomes the filename (`{name}.csv` and `{name}.geojson`).
 2. Enter a **Velocity (km/h)** — the speed at which the receiver moves along the route.
-3. Choose one of the four route sources below, then click **Generate User Motion File**.
+3. Choose one of the four route sources below, then click **Generate Route CSV**.
 
 The route is saved to `./umf/` and appears immediately in the Route Library.
 
@@ -334,7 +334,7 @@ Fetches a walking, cycling, or driving route between waypoints using the public 
 3. Optionally add one or more **Via** points.
 4. Enter **End** coordinates.
 5. The map shows coloured markers as you type — green (start), orange (via), red (end).
-6. Click **Generate User Motion File**.
+6. Click **Generate Route CSV**.
 
 The app calls the public BRouter API, receives a 3D GeoJSON route, converts it to 100 ms transmit points at the configured velocity, and saves the CSV. Public-service availability and acceptable usage are subject to BRouter's service policies.
 
@@ -348,7 +348,7 @@ Load a pre-existing route from a `.geojson` or `.json` file containing a `LineSt
 1. Select **GeoJSON File** as the source.
 2. Click *Browse* and open the file.
 3. The route appears on the map.
-4. Click **Generate User Motion File**.
+4. Click **Generate Route CSV**.
 
 ---
 
@@ -365,7 +365,7 @@ Draw a route interactively by clicking directly on the map.
 | **Clear** button | Remove all points and start over |
 | *Browse* (import) | Load a GPX or KML file as the starting shape, then continue editing |
 
-Click **Generate User Motion File** when the route is ready.
+Click **Generate Route CSV** when the route is ready.
 
 ---
 
@@ -377,7 +377,7 @@ Import a track recorded by a GPS device or exported from a mapping application.
 1. Select **Import GPX/KML** as the source.
 2. Click *Browse* and open a `.gpx` or `.kml` file.
 3. The track appears on the map.
-4. Click **Generate User Motion File**.
+4. Click **Generate Route CSV**.
 
 ---
 
@@ -400,9 +400,9 @@ Waypoints are saved to the `waypoint/` folder of the [data directory](#where-fil
 
 ---
 
-## Manage UMF Routes
+## Route Library
 
-Navigate to **Manage UMF Routes** using the left sidebar.
+Navigate to **Route Library** using the left sidebar.
 
 Shows all route CSV files found in `./umf/` with their distance, estimated duration, and velocity.
 
@@ -417,7 +417,7 @@ Shows all route CSV files found in `./umf/` with their distance, estimated durat
 - Click near a segment to insert a point there.
 - Click away from all segments to append a new endpoint.
 - Click **Done** to return to the library.
-- Click **Open in Draw Route** to transfer the geometry to the *Create UMF Route → Draw on map* editor, with name and velocity pre-filled.
+- Click **Open in Draw Route** to transfer the geometry to the *Create Route → Draw route* editor, with name and velocity pre-filled.
 
 ---
 
@@ -547,9 +547,9 @@ gui_sdr_gps_sim/
 │   │   ├── mod.rs           Per-frame update(); polls background tasks
 │   │   ├── chrome.rs        Sidebar, central-panel dispatch
 │   │   ├── widgets.rs       Shared headings, tables, map zoom controls
-│   │   ├── route.rs         Create UMF Route page
+│   │   ├── route.rs         Create Route page
 │   │   ├── waypoints.rs     Manage Waypoints page
-│   │   ├── library.rs       Manage UMF Routes page
+│   │   ├── library.rs       Route Library page
 │   │   └── sim/             GPS Simulator page (dynamic/fixed/interactive/settings)
 │   ├── map_plugin.rs        Map plugins (markers, route lines, editor)
 │   ├── simulator/

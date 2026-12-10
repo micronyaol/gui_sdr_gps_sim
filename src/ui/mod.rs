@@ -141,6 +141,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                     Some(UiError::diagnostic(error, "Не удалось скачать файл RINEX"));
             }
         }
+        ctx.request_repaint();
     } else if download_disconnected {
         app.sim_rinex_download = None;
         app.sim_rinex_progress = None;
@@ -148,6 +149,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
             "RINEX download stopped unexpectedly",
             "Загрузка файла RINEX неожиданно прервалась.",
         ));
+        ctx.request_repaint();
     }
     if app.sim_rinex_download.is_some() {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -158,6 +160,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
             Ok(Ok(selection)) => {
                 app.apply_rinex_selection(selection.path, selection.galileo);
                 app.sim_rinex_analysis = None;
+                ctx.request_repaint();
             }
             Ok(Err(error)) => {
                 app.sim_rinex_dl_error = Some(UiError::new(
@@ -165,6 +168,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                     format!("Не удалось проанализировать файл RINEX: {error}"),
                 ));
                 app.sim_rinex_analysis = None;
+                ctx.request_repaint();
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 app.sim_rinex_dl_error = Some(UiError::new(
@@ -172,6 +176,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                     "Анализ файла RINEX неожиданно прервался.",
                 ));
                 app.sim_rinex_analysis = None;
+                ctx.request_repaint();
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));

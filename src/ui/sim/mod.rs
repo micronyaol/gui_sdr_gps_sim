@@ -121,8 +121,8 @@ fn show_sim_tabs(app: &mut MyApp, ui: &mut egui::Ui) {
         )
         .on_hover_text(tr(
             ui,
-            "Simulate a moving receiver following a pre-recorded UMF motion CSV route.",
-            "Симуляция движения приёмника по заранее заданному маршруту UMF (CSV).",
+            "Simulate a receiver moving along a route loaded from a CSV file.",
+            "Приёмник движется по маршруту из файла CSV.",
         ));
         ui.selectable_value(
             &mut app.sim_tab,
@@ -142,9 +142,9 @@ fn show_sim_tabs(app: &mut MyApp, ui: &mut egui::Ui) {
         .on_hover_text(tr(
             ui,
             "Steer the simulated receiver in real time using keyboard controls \
-                 (W/S/A/D/E/Q) — no motion file required.",
+                 (W/S/A/D/E/Q) — no route file required.",
             "Управление движением приёмника с клавиатуры (W/S/A/D/E/Q) \
-                 в реальном времени. Файл движения не нужен.",
+                 в реальном времени. Файл маршрута не нужен.",
         ));
         ui.selectable_value(
             &mut app.sim_tab,

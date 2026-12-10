@@ -1,4 +1,4 @@
-//! Manage UMF Routes page - the saved-route library table.
+//! Route Library page - the saved-route library table.
 
 use crate::ui::language::{point_count, tr, tr_format};
 use eframe::egui;
@@ -114,10 +114,10 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
                         )
                         .on_hover_text(tr(
                             ui,
-                            "Transfer the edited route to Create UMF Route → Draw route \
-                     so it can be re-segmentized and saved as a new CSV.",
-                            "Перенести маршрут в «Создание маршрута UMF → Нарисовать маршрут», \
-                             чтобы пересчитать точки и сохранить новый CSV.",
+                            "Open the edited route in Create Route → Draw route \
+                     to recalculate its points and save a new CSV.",
+                            "Открыть изменённый маршрут в разделе «Создание маршрута → Нарисовать маршрут», \
+                             чтобы пересчитать точки и сохранить маршрут в новый файл CSV.",
                         ))
                         .clicked()
                     {
@@ -131,7 +131,7 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
     }
 
     // ── Normal library view ───────────────────────────────────────────────────
-    let title = tr(ui, "Manage UMF Routes", "Библиотека маршрутов UMF");
+    let title = tr(ui, "Route Library", "Библиотека маршрутов");
     page_heading(ui, title);
 
     map_split(
@@ -193,7 +193,7 @@ pub(crate) fn show_library_table(
         ui.label(
             egui::RichText::new(tr(
                 ui,
-                "No routes in library. Press \"Rescan Library\" to populate.",
+                "No routes in the library yet.",
                 "В библиотеке пока нет маршрутов.",
             ))
             .weak(),

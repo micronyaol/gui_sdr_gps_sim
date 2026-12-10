@@ -35,10 +35,10 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 AppPage::CreateUmfRoute,
                 app.current_mode == AppPage::CreateUmfRoute,
                 language.text(
-                    "Create UMF Route — generate a GPS user-motion CSV file \
-                 from a BRouter route, GeoJSON, a drawn polyline, or a GPX/KML import.",
-                    "Создание маршрута UMF — формирование файла движения (CSV) \
-                 по маршруту BRouter, файлу GeoJSON, GPX или KML либо по линии на карте.",
+                    "Create Route — generate a route CSV from BRouter, a line drawn on the map, \
+                 or a GeoJSON, GPX, or KML file.",
+                    "Создание маршрута — сохраните маршрут в CSV: получите его из BRouter, \
+                 нарисуйте на карте или импортируйте из файла GeoJSON, GPX или KML.",
                 ),
             ) {
                 navigate(app, AppPage::CreateUmfRoute);
@@ -61,10 +61,9 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 AppPage::ManageUmfRoutes,
                 app.current_mode == AppPage::ManageUmfRoutes,
                 language.text(
-                    "Manage UMF Routes — browse, preview, edit, and delete \
-                 saved UMF route CSV files.",
-                    "Библиотека маршрутов UMF — просмотр, редактирование и удаление \
-                 сохранённых маршрутов.",
+                    "Route Library — view saved routes on the map, edit them, or delete them.",
+                    "Библиотека маршрутов — просматривайте сохранённые маршруты на карте, \
+                 редактируйте и удаляйте их.",
                 ),
             ) {
                 navigate(app, AppPage::ManageUmfRoutes);

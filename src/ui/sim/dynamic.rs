@@ -1,4 +1,4 @@
-//! Dynamic Mode tab - replays a UMF motion file and follows the simulated
+//! Dynamic Mode tab - replays a route CSV and follows the simulated
 //! position on a live map.
 
 use crate::ui::language::{tr, tr_format};
@@ -105,7 +105,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     group_full_width(ui, |ui| {
         section_title(ui, ("Input Files", "Входные файлы"));
 
-        let label = tr(ui, "Motion CSV (ECEF)", "Файл движения CSV (ECEF)");
+        let label = tr(ui, "Route CSV", "Файл маршрута (CSV)");
         if sim_file_row(
             ui,
             label,
@@ -115,8 +115,8 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             app.sim_motion_dialog = Some(crate::simulator::open_file_dialog(
                 tr(
                     ui,
-                    "Select User Motion File (ECEF x,y,z CSV)",
-                    "Выберите файл движения (CSV, ECEF x,y,z)",
+                    "Select Route CSV (ECEF coordinates)",
+                    "Выберите файл маршрута (CSV, координаты ECEF)",
                 ),
                 &[(tr(ui, "CSV files", "Файлы CSV"), &["csv"])],
                 crate::paths::umf_dir().ok(),
@@ -136,8 +136,9 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 ui.label(
                     egui::RichText::new(tr(
                         ui,
-                        "No routes in library. Go to Manage UMF Routes to scan.",
-                        "Маршрутов нет. Для поиска откройте библиотеку маршрутов UMF.",
+                        "No routes in the library. Open Route Library to look for saved routes.",
+                        "В библиотеке пока нет маршрутов. Чтобы найти сохранённые маршруты, \
+                         откройте раздел «Библиотека маршрутов».",
                     ))
                     .weak(),
                 );

@@ -1,4 +1,4 @@
-//! Create UMF Route page - `BRouter` directions, `GeoJSON` import, and the
+//! Create Route page - `BRouter` directions, `GeoJSON` import, and the
 //! draw-a-route map editor.
 
 use eframe::egui;
@@ -189,7 +189,7 @@ pub(crate) fn show_draw_map_widget(
 
 pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> RoutePageActions {
     let mut actions = RoutePageActions::default();
-    let title = tr(ui, "UMF Route Creator", "Создание маршрута UMF");
+    let title = tr(ui, "Create Route", "Создание маршрута");
     page_heading(ui, title);
     map_split(
         ui,
@@ -576,7 +576,7 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
             _ => true,
         };
     if ui
-        .add_enabled(can_generate, egui::Button::new(tr(ui, "Generate User Motion File", "Создать файл движения")))
+        .add_enabled(can_generate, egui::Button::new(tr(ui, "Generate Route CSV", "Создать файл маршрута (CSV)")))
         .on_hover_text(tr(ui,
             "Fetch the route, segmentize it at the given velocity, \
              and write the ECEF transmit points to {route_name}.csv \
