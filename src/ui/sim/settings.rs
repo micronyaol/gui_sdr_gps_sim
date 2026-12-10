@@ -3,6 +3,7 @@
 use eframe::egui;
 
 use crate::app::MyApp;
+use crate::ui::language::{language, tr, tr_format};
 use crate::ui::widgets::{group_full_width, section_title};
 
 #[expect(
@@ -22,7 +23,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     // ── RINEX navigation data ─────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "RINEX Navigation Data");
+            section_title(ui, ("RINEX Navigation Data", "Навигационные данные RINEX"));
             show_rinex_file_controls(app, ui);
         });
     });
@@ -30,10 +31,13 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "Download Navigation Data");
+            section_title(
+                ui,
+                ("Download Navigation Data", "Загрузка навигационных данных"),
+            );
             show_rinex_download_controls(app, ui);
             if let Some(error) = &app.sim_rinex_dl_error {
-                ui.colored_label(egui::Color32::RED, error);
+                ui.colored_label(egui::Color32::RED, error.text(language(ui)));
             }
         });
     });
@@ -42,59 +46,70 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     // ── Simulation settings ───────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "Simulation Settings");
+            section_title(ui, ("Simulation Settings", "Настройки симуляции"));
 
             ui.horizontal(|ui| {
-                ui.label("Start time:")
-                    .on_hover_text(
+                ui.label(tr(ui, "Start time:", "Время начала:"))
+                    .on_hover_text(tr(ui,
                         "Scenario start time. Format: YYYY/MM/DD,hh:mm:ss  \
                          or \"now\" for current UTC, or leave empty for ephemeris start.",
-                    );
-                ui.text_edit_singleline(&mut app.sim_start_time).on_hover_text(
+                        "Время начала сценария: YYYY/MM/DD,hh:mm:ss, «now» (текущее UTC) \
+                         или пустое поле (время начала эфемерид).",
+                    ));
+                ui.text_edit_singleline(&mut app.sim_start_time).on_hover_text(tr(ui,
                     "YYYY/MM/DD,hh:mm:ss  ·  \"now\"  ·  leave empty for ephemeris start",
-                );
+                    "YYYY/MM/DD,hh:mm:ss  ·  «now»  ·  пустое поле: время начала эфемерид",
+                ));
                 if ui
-                    .small_button("Now")
-                    .on_hover_text("Set start time to the current UTC time.")
+                    .small_button(tr(ui, "Now", "Сейчас"))
+                    .on_hover_text(tr(ui, "Set start time to the current UTC time.", "Использовать текущее время UTC."))
                     .clicked()
                 {
                     app.sim_start_time = "now".to_owned();
                 }
                 if ui
-                    .small_button("Clear")
-                    .on_hover_text("Clear the start time field; the ephemeris reference time will be used.")
+                    .small_button(tr(ui, "Clear", "Очистить"))
+                    .on_hover_text(tr(ui, "Clear the start time field; the ephemeris reference time will be used.",
+                        "Очистить поле и использовать опорное время эфемерид."))
                     .clicked()
                 {
                     app.sim_start_time = String::new();
                 }
             });
-            ui.checkbox(&mut app.sim_time_override, "Overwrite TOC/TOE to start time")
-                .on_hover_text(
+            ui.checkbox(&mut app.sim_time_override, tr(ui, "Overwrite TOC/TOE to start time", "Привязать TOC/TOE к началу сценария"))
+                .on_hover_text(tr(ui,
                     "Shifts all ephemeris TOC/TOE values to match the scenario \
                      start time. Allows using any RINEX file at an arbitrary time.",
-                );
+                    "Сдвигает все значения TOC/TOE эфемерид к началу сценария. \
+                     Позволяет использовать файл RINEX для произвольного времени.",
+                ));
 
             ui.checkbox(
                 &mut app.sim_ionospheric_disable,
-                "Disable ionospheric delay correction",
+                tr(ui, "Disable ionospheric delay correction", "Отключить поправку на ионосферную задержку"),
             )
-            .on_hover_text(
+            .on_hover_text(tr(ui,
                 "Disables the Klobuchar ionospheric model. \
                  Useful for spacecraft scenarios above the ionosphere.",
-            );
+                "Отключает модель ионосферы Клобучара. \
+                 Это полезно для сценариев с космическим аппаратом выше ионосферы.",
+            ));
 
-            ui.checkbox(&mut app.sim_tropospheric_delay, "Tropospheric delay (Saastamoinen)")
-                .on_hover_text(
+            ui.checkbox(&mut app.sim_tropospheric_delay, tr(ui, "Tropospheric delay (Saastamoinen)", "Тропосферная задержка (модель Саастамойнена)"))
+                .on_hover_text(tr(ui,
                     "Adds the Saastamoinen tropospheric delay (standard atmosphere, \
                      70 % humidity) to every pseudorange.",
-                );
+                    "Добавляет к каждой псевдодальности тропосферную задержку по модели \
+                     Саастамойнена (стандартная атмосфера, влажность 70 %).",
+                ));
 
             ui.horizontal(|ui| {
-                ui.checkbox(&mut app.sim_fixed_gain_enable, "Fixed gain (disable path loss):")
-                    .on_hover_text(
+                ui.checkbox(&mut app.sim_fixed_gain_enable, tr(ui, "Fixed gain (disable path loss):", "Фиксированное усиление (без затухания):"))
+                    .on_hover_text(tr(ui,
                         "Hold all satellite signals at a constant power level \
                          instead of computing gain from satellite distance.",
-                    );
+                        "Поддерживать постоянную мощность сигналов, не учитывая расстояние до спутников.",
+                    ));
                 ui.add_enabled(
                     app.sim_fixed_gain_enable,
                     egui::DragValue::new(&mut app.sim_fixed_gain)
@@ -105,36 +120,39 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             });
 
             ui.horizontal(|ui| {
-                ui.checkbox(&mut app.sim_leap_enable, "Override leap seconds:")
-                    .on_hover_text(
+                ui.checkbox(&mut app.sim_leap_enable, tr(ui, "Override leap seconds:", "Задать високосные секунды:"))
+                    .on_hover_text(tr(ui,
                         "Override the GPS leap second parameters from the RINEX file.",
-                    );
+                        "Заменить параметры високосных секунд GPS из файла RINEX.",
+                    ));
                 ui.add_enabled(
                     app.sim_leap_enable,
                     egui::DragValue::new(&mut app.sim_leap_week)
                         .range(0_i32..=9999_i32)
-                        .prefix("week "),
+                        .prefix(tr(ui, "week ", "неделя ")),
                 )
-                .on_hover_text("GPS week number when the leap second is effective.");
+                .on_hover_text(tr(ui, "GPS week number when the leap second is effective.", "Номер недели GPS, в которую вводится високосная секунда."));
                 ui.add_enabled(
                     app.sim_leap_enable,
                     egui::DragValue::new(&mut app.sim_leap_day)
                         .range(1_i32..=7_i32)
-                        .prefix("day "),
+                        .prefix(tr(ui, "day ", "день ")),
                 )
-                .on_hover_text("Day of week (1 = Sunday … 7 = Saturday).");
+                .on_hover_text(tr(ui, "Day of week (1 = Sunday … 7 = Saturday).", "День недели (1 — воскресенье, 7 — суббота)."));
                 ui.add_enabled(
                     app.sim_leap_enable,
                     egui::DragValue::new(&mut app.sim_leap_delta)
                         .range(-128_i32..=127_i32)
-                        .suffix(" s"),
+                        .suffix(tr(ui, " s", " с")),
                 )
-                .on_hover_text("Delta leap seconds: current GPS − UTC offset in whole seconds.");
+                .on_hover_text(tr(ui, "Delta leap seconds: current GPS − UTC offset in whole seconds.",
+                    "Текущая разница между временем GPS и UTC в целых секундах."));
             });
 
             ui.horizontal(|ui| {
-                ui.label("PPB correction:")
-                    .on_hover_text("Oscillator offset in parts-per-billion. Positive = runs fast → shifts signal frequency down.");
+                ui.label(tr(ui, "PPB correction:", "Поправка частоты (ppb):"))
+                    .on_hover_text(tr(ui, "Oscillator offset in parts-per-billion. Positive = runs fast → shifts signal frequency down.",
+                        "Отклонение частоты генератора в миллиардных долях. Положительная поправка снижает частоту сигнала."));
                 ui.add(
                     egui::DragValue::new(&mut app.sim_ppb)
                         .range(-500_i32..=500_i32)
@@ -143,8 +161,9 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             });
 
             ui.horizontal(|ui| {
-                ui.label("Elevation mask:")
-                    .on_hover_text("Minimum satellite elevation angle in degrees. Satellites below this angle are ignored.");
+                ui.label(tr(ui, "Elevation mask:", "Минимальный угол места:"))
+                    .on_hover_text(tr(ui, "Minimum satellite elevation angle in degrees. Satellites below this angle are ignored.",
+                        "Минимальный угол места спутника в градусах. Спутники ниже этого угла не учитываются."));
                 ui.add(
                     egui::Slider::new(&mut app.sim_elevation_mask, 0.0_f64..=45.0)
                         .suffix("°")
@@ -153,19 +172,23 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             });
 
             ui.horizontal(|ui| {
-                ui.label("Block PRNs:")
-                    .on_hover_text("Comma-separated PRN numbers (1–32) to exclude from simulation, e.g. \"5,12,23\".");
+                ui.label(tr(ui, "Block PRNs:", "Исключить PRN:"))
+                    .on_hover_text(tr(ui, "Comma-separated PRN numbers (1–32) to exclude from simulation, e.g. \"5,12,23\".",
+                        "Номера PRN (1–32), исключаемые из симуляции, через запятую, например 5,12,23."));
                 ui.text_edit_singleline(&mut app.sim_blocked_prns)
-                    .on_hover_text("e.g. 5,12,23  — leave empty to include all satellites.");
+                    .on_hover_text(tr(ui, "e.g. 5,12,23  — leave empty to include all satellites.",
+                        "Например, 5,12,23. Оставьте поле пустым, чтобы включить все спутники."));
             });
 
             ui.add_space(4.0);
-            section_title(ui, "Constellations");
+            section_title(ui, ("Constellations", "Спутниковые системы"));
             ui.label(
-                egui::RichText::new(
+                egui::RichText::new(tr(ui,
                     "Both signals share the 1575.42 MHz carrier and are combined in the same IQ output. \
                      Galileo requires a RINEX 3 multi-GNSS file (e.g. BRDM*.rnx).",
-                )
+                    "Оба сигнала используют несущую 1575,42 МГц и объединяются в одном потоке IQ. \
+                     Для Galileo нужен файл RINEX 3 с данными нескольких систем, например BRDM*.rnx.",
+                ))
                 .weak()
                 .small(),
             );
@@ -173,27 +196,30 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                 // GPS L1 C/A is always enabled.
                 let mut gps_always = true;
                 ui.add_enabled(false, egui::Checkbox::new(&mut gps_always, "GPS L1 C/A"))
-                    .on_hover_text("GPS L1 C/A is always enabled and cannot be disabled.");
-                ui.checkbox(&mut app.sim_use_galileo, "Galileo E1  (1575.42 MHz)")
-                    .on_hover_text(
+                    .on_hover_text(tr(ui, "GPS L1 C/A is always enabled and cannot be disabled.", "GPS L1 C/A всегда включён."));
+                ui.checkbox(&mut app.sim_use_galileo, tr(ui, "Galileo E1  (1575.42 MHz)", "Galileo E1 (1575,42 МГц)"))
+                    .on_hover_text(tr(ui,
                         "Include Galileo E1 (E1-B data + E1-C pilot, BOC(1,1), I/NAV). Requires Galileo ephemeris in the RINEX file.",
-                    );
+                        "Включить Galileo E1 (данные E1-B, пилот E1-C, BOC(1,1), I/NAV). В файле RINEX должны быть эфемериды Galileo.",
+                    ));
             });
             if app.sim_use_galileo && app.effective_sample_rate() < 4_092_000 {
-                ui.label(egui::RichText::new(
+                ui.label(egui::RichText::new(tr(ui,
                     "Sample rate is below Nyquist for an enabled constellation; its signal will alias.",
-                ).small().color(egui::Color32::YELLOW));
+                    "Частота дискретизации ниже предела Найквиста для одной из включённых систем: её спектр будет искажён.",
+                )).small().color(egui::Color32::YELLOW));
             }
 
             ui.horizontal(|ui| {
-                ui.checkbox(&mut app.sim_log_enable, "Position log:")
-                    .on_hover_text("Write a CSV position log (time_s,lat_deg,lon_deg,height_m) during the simulation.");
+                ui.checkbox(&mut app.sim_log_enable, tr(ui, "Position log:", "Журнал координат:"))
+                    .on_hover_text(tr(ui, "Write a CSV position log (time_s,lat_deg,lon_deg,height_m) during the simulation.",
+                        "Записывать координаты в CSV (time_s,lat_deg,lon_deg,height_m) во время симуляции."));
                 ui.add_enabled(
                     app.sim_log_enable,
                     egui::TextEdit::singleline(&mut app.sim_log_path)
                         .hint_text("sim_position_log.csv"),
                 )
-                .on_hover_text("Output path for the position log CSV file.");
+                .on_hover_text(tr(ui, "Output path for the position log CSV file.", "Путь к файлу CSV с журналом координат."));
             });
         });
     });
@@ -203,7 +229,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     // ── Output Sink ───────────────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "Output Sink");
+            section_title(ui, ("Output Sink", "Вывод сигнала"));
 
             ui.horizontal(|ui| {
                 ui.selectable_value(
@@ -211,50 +237,78 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                     crate::simulator::SimOutputType::HackRf,
                     "HackRF",
                 )
-                .on_hover_text("Transmit via HackRF One USB device.");
+                .on_hover_text(tr(
+                    ui,
+                    "Transmit via HackRF One USB device.",
+                    "Передавать сигнал через HackRF One по USB.",
+                ));
                 ui.selectable_value(
                     &mut app.sim_output_type,
                     crate::simulator::SimOutputType::IqFile,
-                    "IQ File",
+                    tr(ui, "IQ File", "Файл IQ"),
                 )
-                .on_hover_text("Write raw 8-bit IQ samples to a file.");
+                .on_hover_text(tr(
+                    ui,
+                    "Write raw 8-bit IQ samples to a file.",
+                    "Записывать необработанные 8-битные отсчёты IQ в файл.",
+                ));
                 ui.selectable_value(
                     &mut app.sim_output_type,
                     crate::simulator::SimOutputType::Udp,
                     "UDP",
                 )
-                .on_hover_text("Stream IQ samples over UDP.");
+                .on_hover_text(tr(
+                    ui,
+                    "Stream IQ samples over UDP.",
+                    "Отправлять отсчёты IQ по UDP.",
+                ));
                 ui.selectable_value(
                     &mut app.sim_output_type,
                     crate::simulator::SimOutputType::Tcp,
-                    "TCP Server",
+                    tr(ui, "TCP Server", "Сервер TCP"),
                 )
-                .on_hover_text("Stream IQ samples over TCP (waits for one client connection).");
+                .on_hover_text(tr(
+                    ui,
+                    "Stream IQ samples over TCP (waits for one client connection).",
+                    "Отправлять отсчёты IQ по TCP после подключения одного клиента.",
+                ));
                 ui.selectable_value(
                     &mut app.sim_output_type,
                     crate::simulator::SimOutputType::Null,
-                    "Null",
+                    tr(ui, "Null", "Без вывода"),
                 )
-                .on_hover_text("Discard output — useful for testing.");
+                .on_hover_text(tr(
+                    ui,
+                    "Discard output — useful for testing.",
+                    "Не выводить сигнал. Полезно для тестирования.",
+                ));
             });
 
             match app.sim_output_type {
                 crate::simulator::SimOutputType::IqFile => {
                     ui.horizontal(|ui| {
-                        ui.label("File path:");
+                        ui.label(tr(ui, "File path:", "Путь к файлу:"));
                         ui.text_edit_singleline(&mut app.sim_iq_file_path);
                     });
                 }
                 crate::simulator::SimOutputType::Udp => {
                     ui.horizontal(|ui| {
-                        ui.label("Destination (host:port):");
+                        ui.label(tr(
+                            ui,
+                            "Destination (host:port):",
+                            "Назначение (хост:порт):",
+                        ));
                         ui.text_edit_singleline(&mut app.sim_udp_addr)
-                            .on_hover_text("e.g. 127.0.0.1:4567");
+                            .on_hover_text(tr(
+                                ui,
+                                "e.g. 127.0.0.1:4567",
+                                "Например, 127.0.0.1:4567",
+                            ));
                     });
                 }
                 crate::simulator::SimOutputType::Tcp => {
                     ui.horizontal(|ui| {
-                        ui.label("Listen port:");
+                        ui.label(tr(ui, "Listen port:", "Порт прослушивания:"));
                         ui.add(
                             egui::DragValue::new(&mut app.sim_tcp_port).range(1024_u16..=65535_u16),
                         );
@@ -270,89 +324,108 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     // ── HackRF settings ───────────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "HackRF Settings");
+            section_title(ui, ("HackRF Settings", "Настройки HackRF"));
 
             ui.horizontal(|ui| {
-                ui.label("TX VGA Gain:").on_hover_text(
+                ui.label(tr(ui, "TX VGA Gain:", "Усиление TX VGA:")).on_hover_text(tr(ui,
                     "Transmit Variable Gain Amplifier level (0–47 dB). \
                          Higher values increase the transmitted signal power.",
-                );
-                ui.add(egui::Slider::new(&mut app.sim_txvga_gain, 0..=47).suffix(" dB"))
-                    .on_hover_text(
+                    "Усиление регулируемого усилителя передатчика (0–47 дБ). \
+                     Чем выше значение, тем больше мощность сигнала.",
+                ));
+                ui.add(egui::Slider::new(&mut app.sim_txvga_gain, 0..=47).suffix(tr(ui, " dB", " дБ")))
+                    .on_hover_text(tr(ui,
                         "HackRF TX VGA gain in dB (0–47). \
                          Increase carefully; strong signals can interfere with nearby receivers.",
-                    );
+                        "Усиление TX VGA HackRF в дБ (0–47). Повышайте осторожно: \
+                         сильный сигнал может мешать ближайшим приёмникам.",
+                    ));
             });
             ui.horizontal(|ui| {
-                ui.label("Sample Rate:").on_hover_text(
+                ui.label(tr(ui, "Sample Rate:", "Частота дискретизации:")).on_hover_text(tr(ui,
                     "Baseband IQ sample rate for all outputs. Auto uses 3 MHz for GPS only \
                      and 5 MHz when Galileo is enabled. Below 2.046 MHz, \
                      GPS L1 C/A aliases and receiver performance may degrade.",
-                );
-                ui.checkbox(&mut app.sim_sample_rate_auto, "Auto")
-                    .on_hover_text("Choose the sample rate from the enabled constellations.");
+                    "Частота дискретизации IQ для всех выходов. Автовыбор: 3 МГц для GPS и \
+                     5 МГц при включённой Galileo. Ниже 2,046 МГц спектр GPS L1 C/A искажается, \
+                     что может ухудшить работу приёмника.",
+                ));
+                ui.checkbox(&mut app.sim_sample_rate_auto, tr(ui, "Auto", "Авто"))
+                    .on_hover_text(tr(ui, "Choose the sample rate from the enabled constellations.",
+                        "Выбирать частоту по включённым спутниковым системам."));
                 if app.sim_sample_rate_auto {
-                    ui.label(format!(
+                    ui.label(tr_format!(ui,
                         "{:.2} MHz",
+                        "{:.2} МГц",
                         app.effective_sample_rate() as f64 / 1e6
                     ));
                 } else {
                     ui.add(
                         egui::Slider::new(&mut app.sim_frequency, 1_250_000..=20_000_000)
-                            .suffix(" Hz")
+                            .suffix(tr(ui, " Hz", " Гц"))
                             .step_by(50_000.0),
                     )
-                    .on_hover_text("Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).");
+                    .on_hover_text(tr(ui, "Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).",
+                        "Частота дискретизации в Гц (1,25–20 МГц, шаг 50 кГц)."));
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Centre frequency:");
+                ui.label(tr(ui, "Centre frequency:", "Центральная частота:"));
                 ui.add(
                     egui::DragValue::new(&mut app.sim_center_freq)
                         .range(1_u64..=6_000_000_000_u64)
                         .speed(100_000.0)
-                        .suffix(" Hz"),
+                        .suffix(tr(ui, " Hz", " Гц")),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(ui,
                     "RF centre frequency transmitted by the HackRF. \
                      Default: 1 575 420 000 Hz (GPS L1 C/A).",
-                );
+                    "Центральная частота передачи HackRF. По умолчанию: 1 575 420 000 Гц (GPS L1 C/A).",
+                ));
                 if ui
                     .small_button("L1")
-                    .on_hover_text("Reset to the GPS L1 C/A centre frequency (1 575 420 000 Hz).")
+                    .on_hover_text(tr(ui, "Reset to the GPS L1 C/A centre frequency (1 575 420 000 Hz).",
+                        "Восстановить центральную частоту GPS L1 C/A (1 575 420 000 Гц)."))
                     .clicked()
                 {
                     app.sim_center_freq = crate::simulator::GPS_L1_HZ;
                 }
             });
             ui.horizontal(|ui| {
-                ui.checkbox(&mut app.sim_baseband_filter_enable, "Baseband filter:")
-                    .on_hover_text(
+                ui.checkbox(&mut app.sim_baseband_filter_enable, tr(ui, "Baseband filter:", "Фильтр основной полосы:"))
+                    .on_hover_text(tr(ui,
                         "Override the baseband filter bandwidth. \
                          When unchecked, set_sample_rate_auto sets this automatically.",
-                    );
+                        "Задать полосу пропускания фильтра вручную. Если флажок снят, она выбирается автоматически.",
+                    ));
                 ui.add_enabled(
                     app.sim_baseband_filter_enable,
                     egui::DragValue::new(&mut app.sim_baseband_filter)
                         .range(1_750_000_u32..=28_000_000_u32)
                         .speed(250_000.0)
-                        .suffix(" Hz"),
+                        .suffix(tr(ui, " Hz", " Гц")),
                 );
             });
-            ui.checkbox(&mut app.sim_amp_enable, "Enable RF Amplifier")
-                .on_hover_text(
+            ui.checkbox(&mut app.sim_amp_enable, tr(ui, "Enable RF Amplifier", "Включить ВЧ-усилитель"))
+                .on_hover_text(tr(ui,
                     "Enable the HackRF on-board RF amplifier (+11 dB). \
                      Use only when the antenna is connected and in a shielded enclosure.",
-                );
+                    "Включить встроенный ВЧ-усилитель HackRF (+11 дБ). \
+                     Используйте только с подключённой антенной внутри экранированного корпуса.",
+                ));
         });
     });
 
     if either_running {
         ui.add_space(4.0);
         ui.label(
-            egui::RichText::new("Settings are locked during simulation or RINEX analysis.")
-                .small()
-                .color(egui::Color32::GOLD),
+            egui::RichText::new(tr(
+                ui,
+                "Settings are locked during simulation or RINEX analysis.",
+                "Настройки недоступны во время симуляции или анализа RINEX.",
+            ))
+            .small()
+            .color(egui::Color32::GOLD),
         );
     }
 }
@@ -368,12 +441,12 @@ fn show_rinex_file_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(4.0);
 
     ui.horizontal(|ui| {
-        ui.label("File:");
+        ui.label(tr(ui, "File:", "Файл:"));
         let (name, full) = app.sim_rinex_path.as_deref().map_or_else(
             || {
                 (
-                    "No file selected".to_owned(),
-                    "No RINEX file selected.".to_owned(),
+                    tr(ui, "No file selected", "Файл не выбран").to_owned(),
+                    tr(ui, "No RINEX file selected.", "Файл RINEX не выбран.").to_owned(),
                 )
             },
             |path| {
@@ -386,14 +459,25 @@ fn show_rinex_file_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new(name).monospace())
             .on_hover_text(full);
         if ui
-            .add_enabled(!busy, egui::Button::new("Select file…"))
-            .on_hover_text("Choose a RINEX navigation file from disk.")
+            .add_enabled(
+                !busy,
+                egui::Button::new(tr(ui, "Select file…", "Выбрать файл…")),
+            )
+            .on_hover_text(tr(
+                ui,
+                "Choose a RINEX navigation file from disk.",
+                "Выберите навигационный файл RINEX на диске.",
+            ))
             .clicked()
         {
             app.sim_rinex_dialog = Some(crate::simulator::open_file_dialog(
-                "Select RINEX Navigation File",
+                tr(
+                    ui,
+                    "Select RINEX Navigation File",
+                    "Выберите навигационный файл RINEX",
+                ),
                 &[(
-                    "RINEX Navigation",
+                    tr(ui, "RINEX Navigation", "Навигационные файлы RINEX"),
                     &[
                         "nav", "n", "rnx", "gz", "22n", "23n", "24n", "25n", "26n", "27n",
                     ],
@@ -410,32 +494,43 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         || app.sim_rinex_analysis.is_some();
     ui.horizontal(|ui| {
         ui.add_enabled_ui(!busy, |ui| {
-            ui.label("Source format:");
+            ui.label(tr(ui, "Source format:", "Формат источника:"));
             ui.selectable_value(
                 &mut app.sim_rinex_format,
                 crate::rinex::RinexFormat::Gps,
                 "RINEX 2 GPS",
             )
-            .on_hover_text("Daily GPS broadcast file from CDDIS (NASA).");
+            .on_hover_text(tr(
+                ui,
+                "Daily GPS broadcast file from CDDIS (NASA).",
+                "Суточный файл навигационных данных GPS от CDDIS (NASA).",
+            ));
             ui.selectable_value(
                 &mut app.sim_rinex_format,
                 crate::rinex::RinexFormat::MultiGnss,
-                "RINEX 3 multi-GNSS",
+                tr(ui, "RINEX 3 multi-GNSS", "RINEX 3 (несколько ГНСС)"),
             )
-            .on_hover_text(
+            .on_hover_text(tr(
+                ui,
                 "Merged IGS broadcast file from BKG (no registration). \
                  Contains GPS and Galileo; required for Galileo E1.",
-            );
+                "Объединённый файл навигационных данных IGS от BKG (без регистрации). \
+                 Содержит данные GPS и Galileo; необходим для Galileo E1.",
+            ));
             let source = match app.sim_rinex_format {
-                crate::rinex::RinexFormat::Gps => {
-                    "Download the latest available GPS file from CDDIS."
-                }
-                crate::rinex::RinexFormat::MultiGnss => {
-                    "Download the latest available multi-GNSS file from BKG."
-                }
+                crate::rinex::RinexFormat::Gps => tr(
+                    ui,
+                    "Download the latest available GPS file from CDDIS.",
+                    "Скачать последний доступный файл GPS из CDDIS.",
+                ),
+                crate::rinex::RinexFormat::MultiGnss => tr(
+                    ui,
+                    "Download the latest available multi-GNSS file from BKG.",
+                    "Скачать последний доступный файл для нескольких ГНСС из BKG.",
+                ),
             };
             if ui
-                .button("Download latest file")
+                .button(tr(ui, "Download latest file", "Скачать последний файл"))
                 .on_hover_text(source)
                 .clicked()
             {
@@ -450,15 +545,20 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                             .desired_width(110.0)
                             .show_percentage(),
                     )
-                    .on_hover_text("Download progress");
-                    ui.label(format!("{:.0}% downloaded", progress * 100.0));
+                    .on_hover_text(tr(ui, "Download progress", "Ход загрузки"));
+                    ui.label(tr_format!(
+                        ui,
+                        "{:.0}% downloaded",
+                        "Загружено {:.0}%",
+                        progress * 100.0
+                    ));
                 }
                 None => {
-                    ui.label("Downloading…");
+                    ui.label(tr(ui, "Downloading…", "Загрузка…"));
                 }
             }
         } else if app.sim_rinex_analysis.is_some() {
-            ui.label("Analyzing…");
+            ui.label(tr(ui, "Analyzing…", "Анализ…"));
         }
     });
 }
@@ -478,18 +578,30 @@ pub(crate) fn sim_file_row(
             .as_deref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "None selected".to_owned());
+            .unwrap_or_else(|| tr(ui, "None selected", "Файл не выбран").to_owned());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let btn_text = if dialog_open { "…" } else { "Browse…" };
+            let btn_text = if dialog_open {
+                "…"
+            } else {
+                tr(ui, "Browse…", "Обзор…")
+            };
             if ui
                 .add_enabled(!dialog_open, egui::Button::new(btn_text))
-                .on_hover_text(format!("Select the {label} file."))
+                .on_hover_text(tr_format!(
+                    ui,
+                    "Select the {label} file.",
+                    "Выберите файл: {label}."
+                ))
                 .clicked()
             {
                 browse_clicked = true;
             }
             ui.label(egui::RichText::new(display).monospace().weak())
-                .on_hover_text("Currently selected file.");
+                .on_hover_text(tr(
+                    ui,
+                    "Currently selected file.",
+                    "Текущий выбранный файл.",
+                ));
         });
     });
     browse_clicked

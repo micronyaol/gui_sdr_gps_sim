@@ -19,6 +19,7 @@ use crate::{
 };
 
 pub use state::{AppPage, AppStatus, RouteSource, SimTab};
+pub(crate) use state::{Language, UiError};
 
 /// Constellations detected in a selected navigation file.
 pub struct RinexSelection {
@@ -89,7 +90,7 @@ pub struct MyApp {
     pub new_waypoint_coords: String,
     /// Parse error from the coordinates field, cleared on success (not persisted).
     #[serde(skip)]
-    pub new_waypoint_coord_error: Option<String>,
+    pub new_waypoint_coord_error: Option<UiError>,
 
     /// Name used for the output files (`{route_name}.csv` / `{route_name}.geojson`).
     #[serde(skip)]
@@ -167,6 +168,8 @@ pub struct MyApp {
     /// Light/dark/system theme chosen in the top bar; persisted across restarts.
     #[serde(default)]
     pub theme_preference: egui::ThemePreference,
+    /// Interface language chosen in the navigation panel.
+    pub(crate) language: Language,
 
     /// Active tab on the GPS Simulator page.
     pub sim_tab: SimTab,
@@ -273,7 +276,7 @@ pub struct MyApp {
 
     /// Human-readable error from the last failed RINEX download (not persisted).
     #[serde(skip)]
-    pub sim_rinex_dl_error: Option<String>,
+    pub sim_rinex_dl_error: Option<UiError>,
 
     /// Fraction downloaded, when the server reports a total size (not persisted).
     #[serde(skip)]
@@ -464,9 +467,9 @@ pub struct MyApp {
     /// Most recent click on the draw-route map, pending insertion (not persisted).
     #[serde(skip)]
     pub draw_map_clicked: Option<crate::map_plugin::ClickResult>,
-    /// Error from the last "Use Route" save attempt (not persisted).
+    /// Error from the last route import attempt (not persisted).
     #[serde(skip)]
-    pub draw_route_status: Option<String>,
+    pub draw_route_status: Option<UiError>,
     /// Pending file-dialog receiver for `GPX`/`KML` import (not persisted).
     #[serde(skip)]
     pub draw_import_dialog: Option<std::sync::mpsc::Receiver<Option<std::path::PathBuf>>>,
@@ -527,6 +530,7 @@ impl Default for MyApp {
             sim_frequency: crate::simulator::GPS_SAMPLE_RATE_HZ,
             sim_sample_rate_auto: true,
             theme_preference: egui::ThemePreference::default(),
+            language: Language::default(),
             sim_start_time: String::new(),
             sim_time_override: false,
             sim_ionospheric_disable: false,
@@ -685,7 +689,7 @@ impl eframe::App for MyApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPage, MyApp, SimTab};
+    use super::{AppPage, Language, MyApp, SimTab};
     use std::path::PathBuf;
 
     #[test]
@@ -871,12 +875,26 @@ mod tests {
     #[test]
     fn old_saved_state_remains_compatible() -> Result<(), Box<dyn std::error::Error>> {
         let restored: MyApp = serde_json::from_str("{}")?;
+        assert_eq!(restored.language, Language::English);
         assert_eq!(restored.current_mode, AppPage::SdrGpsSimulator);
         assert_eq!(restored.sim_tab, SimTab::Dynamic);
         assert_eq!(restored.sim_static_alt, "10.0");
         assert_eq!(restored.sim_interactive_alt, "10.0");
         assert_eq!(restored.sim_frequency, crate::simulator::GPS_SAMPLE_RATE_HZ);
         assert!(restored.sim_start_time.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn russian_language_and_theme_survive_restart() -> Result<(), Box<dyn std::error::Error>> {
+        let app = MyApp {
+            language: Language::Russian,
+            theme_preference: egui::ThemePreference::Dark,
+            ..MyApp::default()
+        };
+        let restored: MyApp = serde_json::from_str(&serde_json::to_string(&app)?)?;
+        assert_eq!(restored.language, Language::Russian);
+        assert_eq!(restored.theme_preference, egui::ThemePreference::Dark);
         Ok(())
     }
 

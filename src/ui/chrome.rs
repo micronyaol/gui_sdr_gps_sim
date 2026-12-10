@@ -3,7 +3,8 @@
 
 use eframe::egui;
 
-use crate::app::{AppPage, MyApp};
+use crate::app::{AppPage, Language, MyApp};
+use crate::ui::language::{set_language, tr};
 use crate::ui::library::show_routes_page;
 use crate::ui::route::show_create_route_page;
 use crate::ui::sim::{show_sdr_gps_header, show_sdr_gps_page};
@@ -11,6 +12,7 @@ use crate::ui::waypoints::show_waypoints_page;
 use crate::waypoint::WaypointEntry;
 
 pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
+    let language = app.language;
     egui::SidePanel::left("nav_panel")
         .exact_width(44.0)
         .resizable(false)
@@ -19,8 +21,12 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 ui,
                 AppPage::SdrGpsSimulator,
                 app.current_mode == AppPage::SdrGpsSimulator,
-                "GPS Simulator — transmit GPS L1 C/A signals via HackRF \
+                language.text(
+                    "GPS Simulator — transmit GPS L1 C/A signals via HackRF \
                  from a dynamic route or a static position.",
+                    "Симулятор GPS — передача сигналов GPS L1 C/A через HackRF \
+                 по маршруту или из неподвижной точки.",
+                ),
             ) {
                 navigate(app, AppPage::SdrGpsSimulator);
             }
@@ -28,8 +34,12 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 ui,
                 AppPage::CreateUmfRoute,
                 app.current_mode == AppPage::CreateUmfRoute,
-                "Create UMF Route — generate a GPS user-motion CSV file \
+                language.text(
+                    "Create UMF Route — generate a GPS user-motion CSV file \
                  from a BRouter route, GeoJSON, a drawn polyline, or a GPX/KML import.",
+                    "Создание маршрута UMF — формирование файла движения (CSV) \
+                 по маршруту BRouter, файлу GeoJSON, GPX или KML либо по линии на карте.",
+                ),
             ) {
                 navigate(app, AppPage::CreateUmfRoute);
             }
@@ -37,8 +47,12 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 ui,
                 AppPage::ManageWaypoints,
                 app.current_mode == AppPage::ManageWaypoints,
-                "Manage Waypoints — store and organise named geographic coordinates \
+                language.text(
+                    "Manage Waypoints — store and organise named geographic coordinates \
                  to use as route endpoints or static simulation positions.",
+                    "Путевые точки — сохранение именованных координат \
+                 для маршрутов или статической симуляции.",
+                ),
             ) {
                 navigate(app, AppPage::ManageWaypoints);
             }
@@ -46,15 +60,19 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 ui,
                 AppPage::ManageUmfRoutes,
                 app.current_mode == AppPage::ManageUmfRoutes,
-                "Manage UMF Routes — browse, preview, edit, and delete \
+                language.text(
+                    "Manage UMF Routes — browse, preview, edit, and delete \
                  saved UMF route CSV files.",
+                    "Библиотека маршрутов UMF — просмотр, редактирование и удаление \
+                 сохранённых маршрутов.",
+                ),
             ) {
                 navigate(app, AppPage::ManageUmfRoutes);
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 let response = ui
                     .add_sized([ui.available_width(), 36.0], egui::Button::new(""))
-                    .on_hover_text("Theme");
+                    .on_hover_text(tr(ui, "Theme", "Тема"));
                 let center = response.rect.center();
                 let stroke = egui::Stroke::new(1.7, ui.visuals().widgets.inactive.fg_stroke.color);
                 let painter = ui.painter();
@@ -73,15 +91,34 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 }
                 egui::Popup::menu(&response).show(|ui| {
                     for (preference, label) in [
-                        (egui::ThemePreference::System, "System"),
-                        (egui::ThemePreference::Dark, "Dark"),
-                        (egui::ThemePreference::Light, "Light"),
+                        (egui::ThemePreference::System, tr(ui, "System", "Системная")),
+                        (egui::ThemePreference::Dark, tr(ui, "Dark", "Тёмная")),
+                        (egui::ThemePreference::Light, tr(ui, "Light", "Светлая")),
                     ] {
                         ui.selectable_value(&mut app.theme_preference, preference, label);
                     }
                 });
+                show_language_menu(app, ui);
             });
         });
+}
+
+fn show_language_menu(app: &mut MyApp, ui: &mut egui::Ui) {
+    let label = tr(ui, "Language", "Язык");
+    let response = ui.add_sized(
+        [ui.available_width(), 36.0],
+        egui::Button::new(app.language.text("EN", "RU")),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    egui::Popup::menu(&response.on_hover_text(label)).show(|ui| {
+        let previous = app.language;
+        ui.selectable_value(&mut app.language, Language::English, "English");
+        ui.selectable_value(&mut app.language, Language::Russian, "Русский");
+        if previous != app.language {
+            set_language(ui.ctx(), app.language);
+            ui.ctx().request_repaint();
+        }
+    });
 }
 
 /// Switches to a new page, auto-saving waypoints if leaving [`AppPage::ManageWaypoints`],
@@ -216,7 +253,11 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
                         }
                         if actions.open_geojson_dialog {
                             app.route_geojson_dialog = Some(crate::simulator::open_file_dialog(
-                                "Select GeoJSON Route File",
+                                tr(
+                                    ui,
+                                    "Select GeoJSON Route File",
+                                    "Выберите файл маршрута GeoJSON",
+                                ),
                                 &[("GeoJSON", &["geojson", "json"])],
                                 crate::paths::umf_dir().ok(),
                             ));
@@ -230,8 +271,12 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
                         }
                         if actions.draw_open_import_dialog {
                             app.draw_import_dialog = Some(crate::simulator::open_file_dialog(
-                                "Import GPX or KML Route File",
-                                &[("Route files", &["gpx", "kml"])],
+                                tr(
+                                    ui,
+                                    "Import GPX or KML Route File",
+                                    "Импорт маршрута из GPX или KML",
+                                ),
+                                &[(tr(ui, "Route files", "Файлы маршрутов"), &["gpx", "kml"])],
                                 None,
                             ));
                         }

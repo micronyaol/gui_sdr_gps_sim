@@ -56,6 +56,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 
 | Feature | Description |
 |---|---|
+| **Interface language** | English by default. Use the **EN/RU** button beside the theme control in the left sidebar to switch to **Русский**. The choice is saved. |
 | **Multi-constellation** | Simultaneous GPS L1 C/A and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
 | **Dynamic simulation** | Simulate a moving receiver following a pre-recorded route at a configurable speed |
 | **Static simulation** | Hold a fixed geographic position; loop indefinitely for continuous testing |

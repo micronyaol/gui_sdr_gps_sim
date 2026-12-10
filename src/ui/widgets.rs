@@ -5,6 +5,8 @@
 
 use eframe::egui;
 
+use crate::ui::language::{tr, tr_format};
+
 pub(crate) fn map_position(lat: &str, lon: &str) -> Option<walkers::Position> {
     let lat: f64 = lat.trim().parse().ok()?;
     let lon: f64 = lon.trim().parse().ok()?;
@@ -120,10 +122,18 @@ pub(crate) fn add_map_zoom_controls(
             ui.set_clip_rect(clip_rect);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(28.0);
-                if ui.button(" + ").on_hover_text("Zoom in").clicked() {
+                if ui
+                    .button(" + ")
+                    .on_hover_text(tr(ui, "Zoom in", "Приблизить"))
+                    .clicked()
+                {
                     map_memory.zoom_in().unwrap_or_default();
                 }
-                if ui.button(" − ").on_hover_text("Zoom out").clicked() {
+                if ui
+                    .button(" − ")
+                    .on_hover_text(tr(ui, "Zoom out", "Отдалить"))
+                    .clicked()
+                {
                     map_memory.zoom_out().unwrap_or_default();
                 }
             });
@@ -182,7 +192,8 @@ pub(crate) fn group_full_width<R>(
 }
 
 /// Renders a bold section title inside a `ui.group()` block.
-pub(crate) fn section_title(ui: &mut egui::Ui, title: &str) {
+pub(crate) fn section_title(ui: &mut egui::Ui, (english, russian): (&'static str, &'static str)) {
+    let title = tr(ui, english, russian);
     ui.label(egui::RichText::new(title).strong().size(13.0));
     ui.add_space(3.0);
 }
@@ -207,8 +218,10 @@ pub(crate) fn sortable_header_text(
     let resp = ui
         .add(egui::Label::new(text).sense(egui::Sense::click()))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!(
-            "Click to sort by {label}. Click again to reverse order."
+        .on_hover_text(tr_format!(
+            ui,
+            "Click to sort by {label}. Click again to reverse order.",
+            "Сортировать по столбцу «{label}». Повторное нажатие меняет порядок."
         ));
     if resp.clicked() {
         if *sort_column == Some(col_idx) {

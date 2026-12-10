@@ -6,6 +6,7 @@
 //! [`widgets`] for helpers shared between pages.
 
 pub(crate) mod chrome;
+pub(crate) mod language;
 pub(crate) mod library;
 pub(crate) mod route;
 pub(crate) mod sim;
@@ -14,7 +15,7 @@ pub(crate) mod widgets;
 
 use eframe::egui;
 
-use crate::app::{AppStatus, MyApp, RinexDownloadEvent};
+use crate::app::{AppStatus, MyApp, RinexDownloadEvent, UiError};
 use crate::ui::chrome::{show_central_panel, show_nav_panel};
 
 /// Main render entry point — called every frame from `eframe::App::update`.
@@ -34,7 +35,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                 app.scan_library();
                 AppStatus::Done(count)
             }
-            Err(msg) => AppStatus::Error(msg),
+            Err(msg) => AppStatus::Error(UiError::diagnostic(msg, "Не удалось построить маршрут")),
         };
     }
 
@@ -87,7 +88,8 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                         app.draw_route_status = None;
                     }
                     Err(e) => {
-                        app.draw_route_status = Some(e);
+                        app.draw_route_status =
+                            Some(UiError::diagnostic(e, "Не удалось импортировать маршрут"));
                     }
                 }
             }
@@ -134,12 +136,18 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         app.sim_rinex_progress = None;
         match result {
             Ok(path) => app.analyze_rinex(path),
-            Err(error) => app.sim_rinex_dl_error = Some(error),
+            Err(error) => {
+                app.sim_rinex_dl_error =
+                    Some(UiError::diagnostic(error, "Не удалось скачать файл RINEX"));
+            }
         }
     } else if download_disconnected {
         app.sim_rinex_download = None;
         app.sim_rinex_progress = None;
-        app.sim_rinex_dl_error = Some("RINEX download stopped unexpectedly".to_owned());
+        app.sim_rinex_dl_error = Some(UiError::new(
+            "RINEX download stopped unexpectedly",
+            "Загрузка файла RINEX неожиданно прервалась.",
+        ));
     }
     if app.sim_rinex_download.is_some() {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -152,11 +160,17 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                 app.sim_rinex_analysis = None;
             }
             Ok(Err(error)) => {
-                app.sim_rinex_dl_error = Some(error);
+                app.sim_rinex_dl_error = Some(UiError::new(
+                    format!("Could not analyze RINEX file: {error}"),
+                    format!("Не удалось проанализировать файл RINEX: {error}"),
+                ));
                 app.sim_rinex_analysis = None;
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                app.sim_rinex_dl_error = Some("RINEX analysis stopped unexpectedly".to_owned());
+                app.sim_rinex_dl_error = Some(UiError::new(
+                    "RINEX analysis stopped unexpectedly",
+                    "Анализ файла RINEX неожиданно прервался.",
+                ));
                 app.sim_rinex_analysis = None;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -225,6 +239,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
 
     ctx.set_theme(app.theme_preference);
+    language::set_language(ctx, app.language);
     update_map_theme(app, ctx);
     show_nav_panel(app, ctx);
     show_central_panel(app, ctx);

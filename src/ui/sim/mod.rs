@@ -5,6 +5,8 @@ use std::sync::atomic::Ordering;
 
 use crate::app::{MyApp, SimTab};
 use crate::gps_sim::Constellation;
+use crate::simulator::{SimState, SimStatus};
+use crate::ui::language::{tr, tr_format};
 use crate::ui::sim::dynamic::show_sim_dynamic_tab;
 use crate::ui::sim::fixed::show_sim_static_tab;
 use crate::ui::sim::interactive::show_sim_interactive_tab;
@@ -23,21 +25,50 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
         app.sim_last_mode = app.sim_tab;
     }
     let mode = app.sim_last_mode;
-    let mode_name = match mode {
-        SimTab::Static => "Static",
-        SimTab::Interactive => "Interactive",
-        SimTab::Settings | SimTab::Dynamic => "Dynamic",
+    let (start, help) = match mode {
+        SimTab::Static => (
+            tr(ui, "▶  Start Static", "▶  Запустить статический режим"),
+            tr(
+                ui,
+                "Start the Static simulation mode.",
+                "Запустить симуляцию неподвижного приёмника.",
+            ),
+        ),
+        SimTab::Interactive => (
+            tr(
+                ui,
+                "▶  Start Interactive",
+                "▶  Запустить интерактивный режим",
+            ),
+            tr(
+                ui,
+                "Start the Interactive simulation mode.",
+                "Запустить симуляцию с ручным управлением.",
+            ),
+        ),
+        SimTab::Settings | SimTab::Dynamic => (
+            tr(ui, "▶  Start Dynamic", "▶  Запустить по маршруту"),
+            tr(
+                ui,
+                "Start the Dynamic simulation mode.",
+                "Запустить симуляцию движения по маршруту.",
+            ),
+        ),
     };
     ui.add_space(2.0);
     ui.horizontal(|ui| {
-        ui.heading("GPS L1 C/A Simulator");
+        ui.heading(tr(ui, "GPS L1 C/A Simulator", "Симулятор GPS L1 C/A"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let running = app.sim_thread.is_some()
                 || app.sim_static_thread.is_some()
                 || app.sim_interactive_thread.is_some();
             if ui
-                .add_enabled(running, egui::Button::new("■  Stop"))
-                .on_hover_text("Stop all running simulations.")
+                .add_enabled(running, egui::Button::new(tr(ui, "■  Stop", "■  Стоп")))
+                .on_hover_text(tr(
+                    ui,
+                    "Stop all running simulations.",
+                    "Остановить все запущенные симуляции.",
+                ))
                 .clicked()
             {
                 app.sim_stop_flag.store(true, Ordering::Relaxed);
@@ -63,8 +94,8 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
                     SimTab::Settings => false,
                 };
             if ui
-                .add_enabled(ready, egui::Button::new(format!("▶  Start {mode_name}")))
-                .on_hover_text(format!("Start the {mode_name} simulation mode."))
+                .add_enabled(ready, egui::Button::new(start))
+                .on_hover_text(help)
                 .clicked()
             {
                 match mode {
@@ -77,27 +108,56 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
         });
     });
     ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.selectable_value(&mut app.sim_tab, SimTab::Dynamic, "Dynamic Mode")
-            .on_hover_text(
-                "Simulate a moving receiver following a pre-recorded UMF motion CSV route.",
-            );
-        ui.selectable_value(&mut app.sim_tab, SimTab::Static, "Static Mode")
-            .on_hover_text(
-                "Simulate a stationary receiver at a fixed WGS-84 position, looping indefinitely.",
-            );
-        ui.selectable_value(&mut app.sim_tab, SimTab::Interactive, "Interactive Mode")
-            .on_hover_text(
-                "Steer the simulated receiver in real time using keyboard controls \
-                 (W/S/A/D/E/Q) — no motion file required.",
-            );
-        ui.selectable_value(&mut app.sim_tab, SimTab::Settings, "Settings")
-            .on_hover_text(
-                "Configure simulation parameters and HackRF hardware settings \
-                 shared by both Dynamic and Static modes.",
-            );
-    });
+    show_sim_tabs(app, ui);
     ui.separator();
+}
+
+fn show_sim_tabs(app: &mut MyApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.selectable_value(
+            &mut app.sim_tab,
+            SimTab::Dynamic,
+            tr(ui, "Dynamic Mode", "По маршруту"),
+        )
+        .on_hover_text(tr(
+            ui,
+            "Simulate a moving receiver following a pre-recorded UMF motion CSV route.",
+            "Симуляция движения приёмника по заранее заданному маршруту UMF (CSV).",
+        ));
+        ui.selectable_value(
+            &mut app.sim_tab,
+            SimTab::Static,
+            tr(ui, "Static Mode", "Статический"),
+        )
+        .on_hover_text(tr(
+            ui,
+            "Simulate a stationary receiver at a fixed WGS-84 position, looping indefinitely.",
+            "Циклическая симуляция неподвижного приёмника в заданной точке WGS-84.",
+        ));
+        ui.selectable_value(
+            &mut app.sim_tab,
+            SimTab::Interactive,
+            tr(ui, "Interactive Mode", "Интерактивный"),
+        )
+        .on_hover_text(tr(
+            ui,
+            "Steer the simulated receiver in real time using keyboard controls \
+                 (W/S/A/D/E/Q) — no motion file required.",
+            "Управление движением приёмника с клавиатуры (W/S/A/D/E/Q) \
+                 в реальном времени. Файл движения не нужен.",
+        ));
+        ui.selectable_value(
+            &mut app.sim_tab,
+            SimTab::Settings,
+            tr(ui, "Settings", "Настройки"),
+        )
+        .on_hover_text(tr(
+            ui,
+            "Configure simulation parameters and HackRF hardware settings \
+                 shared by both Dynamic and Static modes.",
+            "Общие параметры симуляции и устройства HackRF.",
+        ));
+    });
 }
 
 /// Renders the satellite status line, per-constellation counts and PRN table.
@@ -106,18 +166,20 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
 pub(crate) fn show_sat_status(ui: &mut egui::Ui, table_id: &str, sats: &[SatRow]) {
     let gps = sats.iter().filter(|s| s.1 == Constellation::Gps).count();
     let gal = sats.len() - gps;
-    ui.label(format!(
+    ui.label(tr_format!(
+        ui,
         "Satellites in view: {} (GPS {gps}, Galileo {gal})",
+        "Видимые спутники: {} (GPS {gps}, Galileo {gal})",
         sats.len()
     ));
     egui::Grid::new(table_id)
         .striped(true)
         .min_col_width(60.0)
         .show(ui, |ui| {
-            ui.label(egui::RichText::new("Type").strong());
+            ui.label(egui::RichText::new(tr(ui, "Type", "Система")).strong());
             ui.label(egui::RichText::new("PRN").strong());
-            ui.label(egui::RichText::new("Azimuth").strong());
-            ui.label(egui::RichText::new("Elevation").strong());
+            ui.label(egui::RichText::new(tr(ui, "Azimuth", "Азимут")).strong());
+            ui.label(egui::RichText::new(tr(ui, "Elevation", "Угол места")).strong());
             ui.end_row();
             for &(prn, constellation, az_deg, el_deg) in sats {
                 let (name, prefix) = match constellation {
@@ -135,6 +197,77 @@ pub(crate) fn show_sat_status(ui: &mut egui::Ui, table_id: &str, sats: &[SatRow]
 
 /// Satellite row for [`show_sat_status`]: `(prn, constellation, azimuth°, elevation°)`.
 pub(crate) type SatRow = (u8, Constellation, f64, f64);
+
+fn show_status(ui: &mut egui::Ui, state: &SimState, mode: SimTab, paused: bool) {
+    use egui::Color32;
+
+    let (label, color) = match state.status {
+        SimStatus::Idle => (tr(ui, "Idle", "Ожидание"), Color32::GRAY),
+        SimStatus::Running if paused => (
+            tr(ui, "Paused at current position", "Пауза в текущей точке"),
+            Color32::GOLD,
+        ),
+        SimStatus::Running if mode == SimTab::Static => (
+            tr(ui, "Running (looping)…", "Выполняется циклически…"),
+            Color32::GREEN,
+        ),
+        SimStatus::Running => (tr(ui, "Running…", "Выполняется…"), Color32::GREEN),
+        SimStatus::Done => (tr(ui, "Done", "Завершено"), Color32::LIGHT_BLUE),
+        SimStatus::Stopped => (
+            tr(ui, "Stopped by user", "Остановлено пользователем"),
+            Color32::GOLD,
+        ),
+        SimStatus::Error => (tr(ui, "Error", "Ошибка"), Color32::RED),
+    };
+    ui.label(egui::RichText::new(label).color(color));
+
+    if mode == SimTab::Static && state.loop_count > 0 {
+        ui.label(tr_format!(
+            ui,
+            "Loop pass: {}",
+            "Проход цикла: {}",
+            state.loop_count
+        ))
+        .on_hover_text(tr(
+            ui,
+            "Number of completed loop passes since the simulation started.",
+            "Число завершённых проходов с начала симуляции.",
+        ));
+    }
+
+    if let Some(error) = &state.error {
+        ui.horizontal(|ui| {
+            ui.colored_label(Color32::RED, error);
+            if ui
+                .small_button(tr(ui, "Copy", "Копировать"))
+                .on_hover_text(tr(
+                    ui,
+                    "Copy error message to clipboard.",
+                    "Скопировать сообщение об ошибке.",
+                ))
+                .clicked()
+            {
+                ui.ctx().copy_text(error.clone());
+            }
+        });
+    }
+}
+
+fn show_position(ui: &mut egui::Ui, state: &SimState) {
+    ui.label(tr_format!(
+        ui,
+        "Position: {:.6}°, {:.6}°  alt {:.1} m",
+        "Координаты: {:.6}°, {:.6}°  высота {:.1} м",
+        state.lat_deg,
+        state.lon_deg,
+        state.height_m,
+    ))
+    .on_hover_text(tr(
+        ui,
+        "Most recent simulated receiver position (lat, lon, height).",
+        "Последнее положение виртуального приёмника (широта, долгота, высота).",
+    ));
+}
 
 pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(4.0);

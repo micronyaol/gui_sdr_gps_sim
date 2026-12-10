@@ -1,5 +1,6 @@
 //! Interactive Mode tab - live steering via a compass dial and speed sliders.
 
+use crate::ui::language::{tr, tr_format};
 use eframe::egui;
 use walkers::{Map, lat_lon};
 
@@ -60,7 +61,12 @@ pub(crate) fn bearing_dial(ui: &mut egui::Ui, bearing_deg: &mut f64, enabled: bo
         painter.circle_stroke(center, r, egui::Stroke::new(2.0, ring_col));
 
         // Cardinal tick marks and labels (N / E / S / W).
-        for (label, deg) in [("N", 0.0_f64), ("E", 90.0), ("S", 180.0), ("W", 270.0)] {
+        for (label, deg) in [
+            (tr(ui, "N", "С"), 0.0_f64),
+            (tr(ui, "E", "В"), 90.0),
+            (tr(ui, "S", "Ю"), 180.0),
+            (tr(ui, "W", "З"), 270.0),
+        ] {
             let rad = deg.to_radians();
             let sdx = rad.sin() as f32;
             let sdy = (-rad.cos()) as f32;
@@ -290,22 +296,34 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
     // ── Starting position ─────────────────────────────────────────────────────
     ui.add_enabled_ui(!running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "Starting Position");
+            section_title(ui, ("Starting Position", "Начальное положение"));
 
             ui.horizontal(|ui| {
-                ui.label("Latitude (°): ");
+                ui.label(tr(ui, "Latitude (°): ", "Широта (°): "));
                 ui.text_edit_singleline(&mut app.sim_interactive_lat)
-                    .on_hover_text("WGS-84 latitude in decimal degrees, e.g. 52.3702");
+                    .on_hover_text(tr(
+                        ui,
+                        "WGS-84 latitude in decimal degrees, e.g. 52.3702",
+                        "Широта WGS-84 в десятичных градусах, например 52.3702.",
+                    ));
             });
             ui.horizontal(|ui| {
-                ui.label("Longitude (°):");
+                ui.label(tr(ui, "Longitude (°):", "Долгота (°):"));
                 ui.text_edit_singleline(&mut app.sim_interactive_lon)
-                    .on_hover_text("WGS-84 longitude in decimal degrees, e.g. 4.8952");
+                    .on_hover_text(tr(
+                        ui,
+                        "WGS-84 longitude in decimal degrees, e.g. 4.8952",
+                        "Долгота WGS-84 в десятичных градусах, например 4.8952.",
+                    ));
             });
             ui.horizontal(|ui| {
-                ui.label("Altitude (m): ");
+                ui.label(tr(ui, "Altitude (m): ", "Высота (м): "));
                 ui.text_edit_singleline(&mut app.sim_interactive_alt)
-                    .on_hover_text("Height above WGS-84 ellipsoid in metres");
+                    .on_hover_text(tr(
+                        ui,
+                        "Height above WGS-84 ellipsoid in metres",
+                        "Высота над эллипсоидом WGS-84 в метрах.",
+                    ));
             });
         });
     });
@@ -332,12 +350,12 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
         let mut vert_changed = false;
 
         group_full_width(ui, |ui| {
-            section_title(ui, "Motion Controls");
+            section_title(ui, ("Motion Controls", "Управление движением"));
 
             ui.horizontal(|ui| {
                 // ── Bearing dial (left) ───────────────────────────────────────
                 ui.vertical(|ui| {
-                    ui.label("Bearing");
+                    ui.label(tr(ui, "Bearing", "Курс"));
                     if bearing_dial(ui, &mut bearing_deg, running) {
                         bearing_changed = true;
                     }
@@ -347,11 +365,12 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
                 // ── Speed + vertical sliders (right) ──────────────────────────
                 ui.vertical(|ui| {
-                    ui.label("Speed:");
+                    ui.label(tr(ui, "Speed:", "Скорость:"));
                     if ui
                         .add_enabled(
                             running,
-                            egui::Slider::new(&mut speed_kmh, 0.0..=300.0).suffix(" km/h"),
+                            egui::Slider::new(&mut speed_kmh, 0.0..=300.0)
+                                .suffix(tr(ui, " km/h", " км/ч")),
                         )
                         .changed()
                     {
@@ -360,11 +379,12 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
                     ui.add_space(8.0);
 
-                    ui.label("Vertical speed:");
+                    ui.label(tr(ui, "Vertical speed:", "Вертикальная скорость:"));
                     if ui
                         .add_enabled(
                             running,
-                            egui::Slider::new(&mut vert_speed_ms, -50.0..=50.0).suffix(" m/s"),
+                            egui::Slider::new(&mut vert_speed_ms, -50.0..=50.0)
+                                .suffix(tr(ui, " m/s", " м/с")),
                         )
                         .changed()
                     {
@@ -374,8 +394,19 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
                     ui.add_space(12.0);
 
                     if ui
-                        .add_enabled(running, egui::Button::new("■  Stop all motion"))
-                        .on_hover_text("Set speed and vertical speed to zero.")
+                        .add_enabled(
+                            running,
+                            egui::Button::new(tr(
+                                ui,
+                                "■  Stop all motion",
+                                "■  Остановить движение",
+                            )),
+                        )
+                        .on_hover_text(tr(
+                            ui,
+                            "Set speed and vertical speed to zero.",
+                            "Обнулить горизонтальную и вертикальную скорость.",
+                        ))
                         .clicked()
                     {
                         stop_motion = true;
@@ -385,9 +416,10 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(
+                egui::RichText::new(tr(ui,
                     "Keyboard: A/D = bearing ±1°, E/Q = speed ±1 m/s, W/S = vertical ±1 m/s",
-                )
+                    "Клавиши: A/D — курс ±1°, E/Q — скорость ±1 м/с, W/S — вертикальная скорость ±1 м/с",
+                ))
                 .small()
                 .weak(),
             );
@@ -425,9 +457,13 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
         && app.sim_interactive_lon.trim().parse::<f64>().is_ok();
     if !lat_ok || !lon_ok {
         ui.label(
-            egui::RichText::new("Enter a valid latitude and longitude to enable start.")
-                .small()
-                .color(egui::Color32::YELLOW),
+            egui::RichText::new(tr(
+                ui,
+                "Enter a valid latitude and longitude to enable start.",
+                "Для запуска введите допустимые широту и долготу.",
+            ))
+            .small()
+            .color(egui::Color32::YELLOW),
         );
     }
 
@@ -435,34 +471,14 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
     // ── Status panel ─────────────────────────────────────────────────────────
     group_full_width(ui, |ui| {
-        section_title(ui, "Status");
+        section_title(ui, ("Status", "Состояние"));
 
         let state = match app.sim_interactive_state.lock() {
             Ok(guard) => guard.clone(),
             Err(_) => crate::simulator::SimState::default(),
         };
 
-        let (status_text, status_colour) = match &state.status {
-            crate::simulator::SimStatus::Idle => ("Idle", egui::Color32::GRAY),
-            crate::simulator::SimStatus::Running => ("Running…", egui::Color32::GREEN),
-            crate::simulator::SimStatus::Done => ("Done", egui::Color32::LIGHT_BLUE),
-            crate::simulator::SimStatus::Stopped => ("Stopped by user", egui::Color32::GOLD),
-            crate::simulator::SimStatus::Error => ("Error", egui::Color32::RED),
-        };
-        ui.label(egui::RichText::new(status_text).color(status_colour));
-
-        if let Some(err) = &state.error {
-            ui.horizontal(|ui| {
-                ui.colored_label(egui::Color32::RED, err);
-                if ui
-                    .small_button("Copy")
-                    .on_hover_text("Copy error message to clipboard.")
-                    .clicked()
-                {
-                    ui.ctx().copy_text(err.clone());
-                }
-            });
-        }
+        super::show_status(ui, &state, crate::app::SimTab::Interactive, false);
 
         let progress = if state.total_steps > 0 {
             state.current_step as f32 / state.total_steps as f32
@@ -471,22 +487,29 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
         };
         ui.add(
             egui::ProgressBar::new(progress)
-                .text(format!("{:.0} s elapsed", state.current_step as f64 / 10.0))
+                .text(tr_format!(
+                    ui,
+                    "{:.0} s elapsed",
+                    "Прошло {:.0} с",
+                    state.current_step as f64 / 10.0
+                ))
                 .desired_width(500.0),
         )
-        .on_hover_text("Simulation time elapsed since start.");
+        .on_hover_text(tr(
+            ui,
+            "Simulation time elapsed since start.",
+            "Время с начала симуляции.",
+        ));
 
-        ui.label(format!(
+        ui.label(tr_format!(
+            ui,
             "Bytes transmitted: {:.2} MB",
+            "Передано данных: {:.2} МБ",
             state.bytes_sent as f64 / 1_000_000.0,
         ));
 
         if state.lat_deg != 0.0 || state.lon_deg != 0.0 {
-            ui.label(format!(
-                "Position: {:.6}°, {:.6}°  alt {:.1} m",
-                state.lat_deg, state.lon_deg, state.height_m,
-            ))
-            .on_hover_text("Most recent simulated receiver position (lat, lon, height).");
+            super::show_position(ui, &state);
         }
 
         if !state.satellites.is_empty() {

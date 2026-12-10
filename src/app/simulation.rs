@@ -19,7 +19,7 @@ impl MyApp {
                     let galileo = nav.galileo.iter().flatten().any(|e| e.valid);
                     crate::app::RinexSelection { path, galileo }
                 })
-                .map_err(|error| format!("Could not analyze RINEX file: {error}"));
+                .map_err(|error| error.to_string());
             if tx.send(result).is_err() {
                 log::warn!("RINEX analysis result receiver was dropped");
             }

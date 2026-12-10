@@ -4,26 +4,33 @@
 use eframe::egui;
 use walkers::{HttpTiles, Map, lat_lon};
 
-use crate::app::{AppStatus, MyApp, RouteSource};
+use crate::app::{AppStatus, Language, MyApp, RouteSource};
 use crate::map_plugin::{ClickCapturePlugin, PolylinePlugin, WaypointMarkerPlugin};
+use crate::ui::language::{language, point_count, tr, tr_format};
 use crate::ui::widgets::{add_map_zoom_controls, map_split, page_heading};
 
-/// Available `BRouter` routing profiles as `(profile_id, display_label)` pairs.
-pub(crate) const BROUTER_PROFILES: &[(&str, &str)] = &[
-    ("trekking", "Walking / hiking"),
-    ("fastbike", "Cycling"),
-    ("fastbike-lowtraffic", "Cycling – low traffic"),
-    ("car-fast", "Driving – fastest"),
-    ("car-eco", "Driving – economical"),
+/// Available `BRouter` routing profiles and their display labels.
+const BROUTER_PROFILES: &[(&str, &str, &str)] = &[
+    ("trekking", "Walking / hiking", "Пешком / поход"),
+    ("fastbike", "Cycling", "На велосипеде"),
+    (
+        "fastbike-lowtraffic",
+        "Cycling – low traffic",
+        "На велосипеде — меньше трафика",
+    ),
+    ("car-fast", "Driving – fastest", "На машине — быстрее"),
+    ("car-eco", "Driving – economical", "На машине — экономнее"),
 ];
 
 /// Returns the display label for a given `BRouter` profile id, or the raw id if
 /// not found.
-pub(crate) fn brouter_profile_label(profile: &str) -> &str {
+fn brouter_profile_label(profile: &str, language: Language) -> &str {
     BROUTER_PROFILES
         .iter()
-        .find(|(id, _)| *id == profile)
-        .map_or(profile, |(_, label)| label)
+        .find(|(id, _, _)| *id == profile)
+        .map_or(profile, |&(_, english, russian)| {
+            language.text(english, russian)
+        })
 }
 
 /// Deferred mutations requested by the route-creator page UI.
@@ -93,28 +100,43 @@ pub(crate) fn show_map_click_popup(
         .order(egui::Order::Foreground)
         .show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.label(coord.clone())
-                    .on_hover_text("Coordinates of the map click in decimal degrees.");
+                ui.label(coord.clone()).on_hover_text(tr(
+                    ui,
+                    "Coordinates of the map click in decimal degrees.",
+                    "Координаты выбранной точки в десятичных градусах.",
+                ));
                 ui.separator();
                 if ui
-                    .button("Set as Start")
-                    .on_hover_text("Use this position as the route start point.")
+                    .button(tr(ui, "Set as Start", "Сделать началом"))
+                    .on_hover_text(tr(
+                        ui,
+                        "Use this position as the route start point.",
+                        "Начать маршрут в этой точке.",
+                    ))
                     .clicked()
                 {
                     actions.set_start = Some(coord.clone());
                     dismissed = true;
                 }
                 if ui
-                    .button("Add as Via Point")
-                    .on_hover_text("Add this position as an intermediate via point.")
+                    .button(tr(ui, "Add as Via Point", "Добавить промежуточную точку"))
+                    .on_hover_text(tr(
+                        ui,
+                        "Add this position as an intermediate via point.",
+                        "Добавить эту точку между началом и концом маршрута.",
+                    ))
                     .clicked()
                 {
                     actions.add_via_with_pos = Some(coord.clone());
                     dismissed = true;
                 }
                 if ui
-                    .button("Set as End")
-                    .on_hover_text("Use this position as the route end point.")
+                    .button(tr(ui, "Set as End", "Сделать концом"))
+                    .on_hover_text(tr(
+                        ui,
+                        "Use this position as the route end point.",
+                        "Закончить маршрут в этой точке.",
+                    ))
                     .clicked()
                 {
                     actions.set_end = Some(coord.clone());
@@ -122,8 +144,8 @@ pub(crate) fn show_map_click_popup(
                 }
                 ui.separator();
                 if ui
-                    .button("Dismiss")
-                    .on_hover_text("Close this popup.")
+                    .button(tr(ui, "Dismiss", "Закрыть"))
+                    .on_hover_text(tr(ui, "Close this popup.", "Закрыть всплывающее окно."))
                     .clicked()
                 {
                     dismissed = true;
@@ -167,7 +189,8 @@ pub(crate) fn show_draw_map_widget(
 
 pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> RoutePageActions {
     let mut actions = RoutePageActions::default();
-    page_heading(ui, "UMF Route Creator");
+    let title = tr(ui, "UMF Route Creator", "Создание маршрута UMF");
+    page_heading(ui, title);
     map_split(
         ui,
         "route_creator_split",
@@ -246,7 +269,11 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
             }
         }
         RouteSource::GeoJsonFile | RouteSource::ImportKmlGpx => {
-            ui.label("Select BRouter or Draw route to use the map.");
+            ui.label(tr(
+                ui,
+                "Select BRouter or Draw route to use the map.",
+                "Для работы с картой выберите BRouter или «Нарисовать маршрут».",
+            ));
         }
     }
 }
@@ -257,37 +284,46 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
 )]
 fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageActions) {
     ui.horizontal(|ui| {
-        ui.label("Route name:")
-            .on_hover_text("Name used for the output files: {name}.csv and {name}.geojson.");
-        ui.text_edit_singleline(&mut app.route_name).on_hover_text(
-            "Enter a filename-safe name for the route (no spaces or special characters).",
-        );
+        ui.label(tr(ui, "Route name:", "Название маршрута:"))
+            .on_hover_text(tr(
+                ui,
+                "Name used for the output files: {name}.csv and {name}.geojson.",
+                "Название используется в именах выходных файлов: {name}.csv и {name}.geojson.",
+            ));
+        ui.text_edit_singleline(&mut app.route_name)
+            .on_hover_text(tr(
+                ui,
+                "Enter a filename-safe name for the route (no spaces or special characters).",
+                "Введите название маршрута без пробелов и специальных символов.",
+            ));
     });
 
     ui.add_space(4.0);
 
     // ── Route source selector ─────────────────────────────────────────────────
-    ui.horizontal(|ui| {
-        ui.label("Route source:")
-            .on_hover_text("Choose how the route geometry is obtained.");
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Route source:", "Источник маршрута:"))
+            .on_hover_text(tr(ui, "Choose how the route geometry is obtained.", "Выберите способ построения маршрута."));
         ui.selectable_value(&mut app.route_source, RouteSource::Brouter, "BRouter")
-            .on_hover_text(
+            .on_hover_text(tr(ui,
                 "Fetch a route from the public BRouter service. Internet required; no API key.",
-            );
+                "Получить маршрут из открытого сервиса BRouter. Нужен интернет, ключ API не требуется.",
+            ));
         ui.selectable_value(
             &mut app.route_source,
             RouteSource::GeoJsonFile,
-            "Load GeoJSON file",
+            tr(ui, "Load GeoJSON file", "Загрузить GeoJSON"),
         )
-        .on_hover_text("Load a pre-existing GeoJSON route file from disk.");
+        .on_hover_text(tr(ui, "Load a pre-existing GeoJSON route file from disk.", "Загрузить готовый маршрут из файла GeoJSON."));
         ui.selectable_value(
             &mut app.route_source,
             RouteSource::ImportKmlGpx,
-            "Import KML / GPX",
+            tr(ui, "Import KML / GPX", "Импорт KML / GPX"),
         )
-        .on_hover_text("Import track points from a GPX or KML file.");
-        ui.selectable_value(&mut app.route_source, RouteSource::DrawImport, "Draw route")
-            .on_hover_text("Click on the map to place waypoints and build a custom polyline.");
+        .on_hover_text(tr(ui, "Import track points from a GPX or KML file.", "Импортировать точки трека из GPX или KML."));
+        ui.selectable_value(&mut app.route_source, RouteSource::DrawImport, tr(ui, "Draw route", "Нарисовать маршрут"))
+            .on_hover_text(tr(ui, "Click on the map to place waypoints and build a custom polyline.",
+                "Щёлкайте по карте, чтобы добавлять точки и построить маршрут."));
     });
 
     ui.separator();
@@ -296,50 +332,66 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
         RouteSource::Brouter => {
             // ── BRouter settings ──────────────────────────────────────────────
             ui.horizontal(|ui| {
-                ui.label("Profile:").on_hover_text(
+                ui.label(tr(ui, "Profile:", "Профиль:")).on_hover_text(tr(ui,
                     "Routing profile determines which roads/paths are used \
                          and how the route is calculated.",
-                );
+                    "Профиль определяет, какие дороги и тропы используются при расчёте маршрута.",
+                ));
+                let language = language(ui);
                 egui::ComboBox::from_id_salt("brouter_profile")
-                    .selected_text(brouter_profile_label(&app.brouter_profile))
+                    .selected_text(brouter_profile_label(&app.brouter_profile, language))
                     .show_ui(ui, |ui| {
-                        for &(id, label) in BROUTER_PROFILES {
-                            ui.selectable_value(&mut app.brouter_profile, id.to_owned(), label);
+                        for &(id, english, russian) in BROUTER_PROFILES {
+                            ui.selectable_value(&mut app.brouter_profile, id.to_owned(), language.text(english, russian));
                         }
                     })
                     .response
-                    .on_hover_text(
+                    .on_hover_text(tr(ui,
                         "Select a supported BRouter profile. The public service requires an internet connection.",
-                    );
+                        "Выберите поддерживаемый профиль BRouter. Для работы сервиса нужен интернет.",
+                    ));
             });
 
             ui.separator();
 
             // ── BRouter: start / via / end coordinate inputs ──────────────────
             ui.horizontal(|ui| {
-                ui.label("Start:").on_hover_text("Route start point.");
-                ui.text_edit_singleline(&mut app.start.text).on_hover_text(
-                    "Enter coordinates as \"lat, lon\" in decimal degrees, \
+                ui.label(tr(ui, "Start:", "Начало:")).on_hover_text(tr(
+                    ui,
+                    "Route start point.",
+                    "Начальная точка маршрута.",
+                ));
+                ui.text_edit_singleline(&mut app.start.text)
+                    .on_hover_text(tr(
+                        ui,
+                        "Enter coordinates as \"lat, lon\" in decimal degrees, \
                          e.g. 52.3731, 4.8934. You can also click on the map.",
-                );
+                        "Введите широту и долготу в десятичных градусах через запятую, \
+                     например 52.3731, 4.8934, или выберите точку на карте.",
+                    ));
             });
 
             ui.add_space(4.0);
-            ui.label("Via points:")
-                .on_hover_text("Optional intermediate stops the route must pass through.");
+            ui.label(tr(ui, "Via points:", "Промежуточные точки:"))
+                .on_hover_text(tr(
+                    ui,
+                    "Optional intermediate stops the route must pass through.",
+                    "Если заданы, маршрут пройдёт через эти точки.",
+                ));
 
             egui::ScrollArea::vertical()
                 .max_height(100.0)
                 .show(ui, |ui| {
                     for (i, via) in app.viapoints.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
-                            ui.label(format!("Via {}:", i + 1));
-                            ui.text_edit_singleline(&mut via.text).on_hover_text(
+                            ui.label(tr_format!(ui, "Via {}:", "Точка {}:", i + 1));
+                            ui.text_edit_singleline(&mut via.text).on_hover_text(tr(ui,
                                 "Intermediate waypoint as \"lat, lon\" in decimal degrees.",
-                            );
+                                "Широта и долгота промежуточной точки в десятичных градусах через запятую.",
+                            ));
                             if ui
                                 .button("X")
-                                .on_hover_text("Remove this via point.")
+                                .on_hover_text(tr(ui, "Remove this via point.", "Удалить промежуточную точку."))
                                 .clicked()
                             {
                                 actions.to_remove = Some(i);
@@ -349,8 +401,12 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
                 });
 
             if ui
-                .button("+ Add Via Point")
-                .on_hover_text("Add another intermediate waypoint to the route.")
+                .button(tr(ui, "+ Add Via Point", "+ Добавить точку"))
+                .on_hover_text(tr(
+                    ui,
+                    "Add another intermediate waypoint to the route.",
+                    "Добавить промежуточную точку на маршруте.",
+                ))
                 .clicked()
             {
                 actions.add_via = true;
@@ -359,23 +415,23 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
             ui.add_space(4.0);
 
             ui.horizontal(|ui| {
-                ui.label("End:").on_hover_text("Route end point.");
-                ui.text_edit_singleline(&mut app.end.text).on_hover_text(
+                ui.label(tr(ui, "End:", "Конец:")).on_hover_text(tr(
+                    ui,
+                    "Route end point.",
+                    "Конечная точка маршрута.",
+                ));
+                ui.text_edit_singleline(&mut app.end.text).on_hover_text(tr(
+                    ui,
                     "Enter coordinates as \"lat, lon\" in decimal degrees, \
                          e.g. 52.3731, 4.8934. You can also click on the map.",
-                );
+                    "Введите широту и долготу в десятичных градусах через запятую, \
+                     например 52.3731, 4.8934, или выберите точку на карте.",
+                ));
             });
 
             ui.separator();
 
-            ui.horizontal(|ui| {
-                ui.label("Velocity:").on_hover_text(
-                    "Simulated movement speed used to compute the transmit-point spacing.",
-                );
-                ui.add(egui::TextEdit::singleline(&mut app.velocity).desired_width(60.0))
-                    .on_hover_text("Speed in km/h, e.g. 50.");
-                ui.label("km/h");
-            });
+            show_velocity(ui, &mut app.velocity);
 
             ui.separator();
         }
@@ -383,27 +439,28 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
         RouteSource::GeoJsonFile => {
             // ── GeoJSON file picker ───────────────────────────────────────────
             ui.horizontal(|ui| {
-                ui.label("GeoJSON file:");
+                ui.label(tr(ui, "GeoJSON file:", "Файл GeoJSON:"));
                 let display = app
                     .route_geojson_path
                     .as_deref()
                     .and_then(|p| p.file_name())
                     .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "None selected".to_owned());
+                    .unwrap_or_else(|| tr(ui, "None selected", "Файл не выбран").to_owned());
                 ui.label(egui::RichText::new(display).monospace().weak());
                 let btn_label = if app.route_geojson_dialog.is_some() {
                     "…"
                 } else {
-                    "Browse…"
+                    tr(ui, "Browse…", "Обзор…")
                 };
                 if ui
                     .add_enabled(
                         app.route_geojson_dialog.is_none(),
                         egui::Button::new(btn_label),
                     )
-                    .on_hover_text(
+                    .on_hover_text(tr(ui,
                         "Select a GeoJSON file whose LineString geometry will be used as the route.",
-                    )
+                        "Выберите файл GeoJSON, в котором маршрут задан геометрией LineString.",
+                    ))
                     .clicked()
                 {
                     actions.open_geojson_dialog = true;
@@ -412,34 +469,31 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
 
             ui.separator();
 
-            ui.horizontal(|ui| {
-                ui.label("Velocity:").on_hover_text(
-                    "Simulated movement speed used to compute the transmit-point spacing.",
-                );
-                ui.add(egui::TextEdit::singleline(&mut app.velocity).desired_width(60.0))
-                    .on_hover_text("Speed in km/h, e.g. 50.");
-                ui.label("km/h");
-            });
+            show_velocity(ui, &mut app.velocity);
         }
 
         RouteSource::DrawImport => {
             // ── Draw route ────────────────────────────────────────────────────
-            ui.label("Click on the map to place waypoints one by one.");
+            ui.label(tr(
+                ui,
+                "Click on the map to place waypoints one by one.",
+                "Щёлкайте по карте, чтобы последовательно добавить точки маршрута.",
+            ));
             ui.add_space(4.0);
 
             let n = app.draw_route_points.len();
             ui.horizontal(|ui| {
-                ui.label(format!("{n} point{}", if n == 1 { "" } else { "s" }));
+                ui.label(point_count(ui, n, false));
                 if ui
-                    .add_enabled(n > 0, egui::Button::new("Undo"))
-                    .on_hover_text("Remove the last point")
+                    .add_enabled(n > 0, egui::Button::new(tr(ui, "Undo", "Отменить")))
+                    .on_hover_text(tr(ui, "Remove the last point", "Удалить последнюю точку"))
                     .clicked()
                 {
                     actions.draw_undo_last = true;
                 }
                 if ui
-                    .add_enabled(n > 0, egui::Button::new("Clear"))
-                    .on_hover_text("Remove all points")
+                    .add_enabled(n > 0, egui::Button::new(tr(ui, "Clear", "Очистить")))
+                    .on_hover_text(tr(ui, "Remove all points", "Удалить все точки"))
                     .clicked()
                 {
                     actions.draw_clear = true;
@@ -447,26 +501,23 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
             });
 
             if let Some(err) = &app.draw_route_status {
-                ui.colored_label(egui::Color32::RED, err);
+                ui.colored_label(egui::Color32::RED, err.text(language(ui)));
             }
 
             ui.separator();
 
             ui.separator();
 
-            ui.horizontal(|ui| {
-                ui.label("Velocity:").on_hover_text(
-                    "Simulated movement speed used to compute the transmit-point spacing.",
-                );
-                ui.add(egui::TextEdit::singleline(&mut app.velocity).desired_width(60.0))
-                    .on_hover_text("Speed in km/h, e.g. 50.");
-                ui.label("km/h");
-            });
+            show_velocity(ui, &mut app.velocity);
         }
 
         RouteSource::ImportKmlGpx => {
             // ── Import KML / GPX ──────────────────────────────────────────────
-            ui.label("Select a GPX or KML file to use as the route.");
+            ui.label(tr(
+                ui,
+                "Select a GPX or KML file to use as the route.",
+                "Выберите файл GPX или KML с маршрутом.",
+            ));
             ui.add_space(4.0);
 
             ui.horizontal(|ui| {
@@ -475,14 +526,26 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
                     .as_deref()
                     .and_then(|p| p.file_name())
                     .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "No file selected".to_owned());
+                    .unwrap_or_else(|| tr(ui, "No file selected", "Файл не выбран").to_owned());
                 ui.label(egui::RichText::new(file_label).monospace().weak())
-                    .on_hover_text("Currently imported GPX or KML file.");
+                    .on_hover_text(tr(
+                        ui,
+                        "Currently imported GPX or KML file.",
+                        "Текущий импортированный файл GPX или KML.",
+                    ));
                 let importing = app.draw_import_dialog.is_some();
-                let btn_label = if importing { "…" } else { "Browse…" };
+                let btn_label = if importing {
+                    "…"
+                } else {
+                    tr(ui, "Browse…", "Обзор…")
+                };
                 if ui
                     .add_enabled(!importing, egui::Button::new(btn_label))
-                    .on_hover_text("Select a .gpx or .kml file to import its track as the route.")
+                    .on_hover_text(tr(
+                        ui,
+                        "Select a .gpx or .kml file to import its track as the route.",
+                        "Выберите файл .gpx или .kml, чтобы импортировать трек как маршрут.",
+                    ))
                     .clicked()
                 {
                     actions.draw_open_import_dialog = true;
@@ -491,23 +554,16 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
 
             let n = app.draw_route_points.len();
             if n > 0 {
-                ui.label(format!("{n} point{} loaded", if n == 1 { "" } else { "s" }));
+                ui.label(point_count(ui, n, true));
             }
 
             if let Some(err) = &app.draw_route_status {
-                ui.colored_label(egui::Color32::RED, err);
+                ui.colored_label(egui::Color32::RED, err.text(language(ui)));
             }
 
             ui.separator();
 
-            ui.horizontal(|ui| {
-                ui.label("Velocity:").on_hover_text(
-                    "Simulated movement speed used to compute the transmit-point spacing.",
-                );
-                ui.add(egui::TextEdit::singleline(&mut app.velocity).desired_width(60.0))
-                    .on_hover_text("Speed in km/h, e.g. 50.");
-                ui.label("km/h");
-            });
+            show_velocity(ui, &mut app.velocity);
         }
     }
 
@@ -520,12 +576,14 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
             _ => true,
         };
     if ui
-        .add_enabled(can_generate, egui::Button::new("Generate User Motion File"))
-        .on_hover_text(
+        .add_enabled(can_generate, egui::Button::new(tr(ui, "Generate User Motion File", "Создать файл движения")))
+        .on_hover_text(tr(ui,
             "Fetch the route, segmentize it at the given velocity, \
              and write the ECEF transmit points to {route_name}.csv \
              and the GeoJSON to {route_name}.geojson.",
-        )
+            "Разбить маршрут на точки с учётом заданной скорости, \
+             записать координаты ECEF в {route_name}.csv и сохранить линию маршрута в {route_name}.geojson.",
+        ))
         .clicked()
     {
         actions.do_generate = true;
@@ -535,20 +593,45 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
 
     match &app.status {
         AppStatus::Idle => {
-            ui.label("Ready.");
+            ui.label(tr(ui, "Ready.", "Готово к запуску."));
         }
         AppStatus::Working => {
-            ui.label("Working…");
+            ui.label(tr(ui, "Working…", "Выполняется…"));
         }
         AppStatus::Done(count) => {
             let name = app.route_name.trim();
             ui.colored_label(
                 egui::Color32::GREEN,
-                format!("Done — {count} transmit points written to {name}.csv / {name}.geojson"),
+                tr_format!(
+                    ui,
+                    "Done — {count} transmit points written to {name}.csv / {name}.geojson",
+                    "Готово. Записано точек: {count}. Файлы: {name}.csv и {name}.geojson"
+                ),
             );
         }
         AppStatus::Error(msg) => {
-            ui.colored_label(egui::Color32::RED, format!("Error: {msg}"));
+            let msg = msg.text(language(ui));
+            ui.colored_label(
+                egui::Color32::RED,
+                tr_format!(ui, "Error: {msg}", "Ошибка: {msg}"),
+            );
         }
     }
+}
+
+fn show_velocity(ui: &mut egui::Ui, velocity: &mut String) {
+    ui.horizontal(|ui| {
+        ui.label(tr(ui, "Velocity:", "Скорость:")).on_hover_text(tr(
+            ui,
+            "Simulated movement speed used to compute the transmit-point spacing.",
+            "Скорость движения, по которой рассчитывается расстояние между точками маршрута.",
+        ));
+        ui.add(egui::TextEdit::singleline(velocity).desired_width(60.0))
+            .on_hover_text(tr(
+                ui,
+                "Speed in km/h, e.g. 50.",
+                "Скорость в км/ч, например 50.",
+            ));
+        ui.label(tr(ui, "km/h", "км/ч"));
+    });
 }

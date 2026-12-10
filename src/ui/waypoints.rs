@@ -4,8 +4,9 @@ use eframe::egui;
 use egui_extras::Column;
 use walkers::{HttpTiles, Map, lat_lon};
 
-use crate::app::MyApp;
+use crate::app::{MyApp, UiError};
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
+use crate::ui::language::{language, tr};
 use crate::ui::widgets::{add_map_zoom_controls, map_split, page_heading, sortable_header_text};
 use crate::waypoint::Waypoint;
 
@@ -22,7 +23,8 @@ pub(crate) struct WaypointPageActions {
 pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> WaypointPageActions {
     let mut actions = WaypointPageActions::default();
 
-    page_heading(ui, "Waypoint Manager");
+    let title = tr(ui, "Waypoint Manager", "Путевые точки");
+    page_heading(ui, title);
 
     map_split(
         ui,
@@ -62,17 +64,25 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
             let app = &mut *state.0;
             let actions = &mut *state.1;
             ui.horizontal(|ui| {
-                ui.label("Filter:").on_hover_text(
+                ui.label(tr(ui, "Filter:", "Фильтр:")).on_hover_text(tr(
+                    ui,
                     "Type to filter the waypoint list by name, location, or category.",
-                );
+                    "Введите название, место или категорию для поиска путевых точек.",
+                ));
                 ui.add(
                     egui::TextEdit::singleline(&mut app.filter_text)
-                        .hint_text("Search by name or location…")
+                        .hint_text(tr(
+                            ui,
+                            "Search by name or location…",
+                            "Поиск по названию или месту…",
+                        ))
                         .desired_width(220.0),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
+                    ui,
                     "Filter waypoints by name, location, or category (case-insensitive).",
-                );
+                    "Фильтр по названию, месту или категории без учёта регистра.",
+                ));
             });
 
             ui.add_space(4.0);
@@ -83,9 +93,9 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
 
             ui.group(|ui| {
                 let heading = if app.editing_index.is_some() {
-                    "Edit Waypoint"
+                    tr(ui, "Edit Waypoint", "Редактирование путевой точки")
                 } else {
-                    "Add New Waypoint"
+                    tr(ui, "Add New Waypoint", "Новая путевая точка")
                 };
                 ui.heading(heading);
                 ui.add_space(4.0);
@@ -95,8 +105,12 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
             ui.add_space(8.0);
 
             if ui
-                .button("Save Changes")
-                .on_hover_text("Persist all waypoints to disk (waypoint/ directory).")
+                .button(tr(ui, "Save Changes", "Сохранить изменения"))
+                .on_hover_text(tr(
+                    ui,
+                    "Persist all waypoints to disk (waypoint/ directory).",
+                    "Сохранить все путевые точки на диск (каталог waypoint/).",
+                ))
                 .clicked()
             {
                 actions.save = true;
@@ -153,6 +167,7 @@ pub(crate) fn show_waypoint_table(
     // Build a filtered + sorted snapshot for display. Cloning avoids borrow
     // conflicts when the edit/delete buttons resolve original indices.
     let filter = app.filter_text.to_lowercase();
+    let language = language(ui);
     let mut display: Vec<Waypoint> = app
         .waypoints
         .iter()
@@ -207,7 +222,7 @@ pub(crate) fn show_waypoint_table(
                     row.col(|ui| {
                         sortable_header_text(
                             ui,
-                            "Name",
+                            language.text("Name", "Название"),
                             0,
                             &mut app.sort_column,
                             &mut app.sort_ascending,
@@ -216,7 +231,7 @@ pub(crate) fn show_waypoint_table(
                     row.col(|ui| {
                         sortable_header_text(
                             ui,
-                            "Location",
+                            language.text("Location", "Место"),
                             1,
                             &mut app.sort_column,
                             &mut app.sort_ascending,
@@ -225,7 +240,7 @@ pub(crate) fn show_waypoint_table(
                     row.col(|ui| {
                         sortable_header_text(
                             ui,
-                            "Category",
+                            language.text("Category", "Категория"),
                             2,
                             &mut app.sort_column,
                             &mut app.sort_ascending,
@@ -234,7 +249,7 @@ pub(crate) fn show_waypoint_table(
                     row.col(|ui| {
                         sortable_header_text(
                             ui,
-                            "Latitude",
+                            language.text("Latitude", "Широта"),
                             3,
                             &mut app.sort_column,
                             &mut app.sort_ascending,
@@ -243,17 +258,17 @@ pub(crate) fn show_waypoint_table(
                     row.col(|ui| {
                         sortable_header_text(
                             ui,
-                            "Longitude",
+                            language.text("Longitude", "Долгота"),
                             4,
                             &mut app.sort_column,
                             &mut app.sort_ascending,
                         );
                     });
                     row.col(|ui| {
-                        ui.strong("Edit");
+                        ui.strong(tr(ui, "Edit", "Правка"));
                     });
                     row.col(|ui| {
-                        ui.strong("Delete");
+                        ui.strong(tr(ui, "Delete", "Удалить"));
                     });
                 })
                 .body(|mut body| {
@@ -286,8 +301,12 @@ pub(crate) fn show_waypoint_table(
                             let mut action_clicked = false;
                             row.col(|ui| {
                                 if ui
-                                    .small_button("Edit")
-                                    .on_hover_text("Load this waypoint into the edit form below.")
+                                    .small_button(tr(ui, "Edit", "Правка"))
+                                    .on_hover_text(tr(
+                                        ui,
+                                        "Load this waypoint into the edit form below.",
+                                        "Открыть путевую точку в форме редактирования ниже.",
+                                    ))
                                     .clicked()
                                 {
                                     actions.edit_index = orig_idx;
@@ -298,10 +317,14 @@ pub(crate) fn show_waypoint_table(
                             row.col(|ui| {
                                 if ui
                                     .small_button(
-                                        egui::RichText::new("Delete")
+                                        egui::RichText::new(tr(ui, "Delete", "Удалить"))
                                             .color(egui::Color32::from_rgb(200, 60, 60)),
                                     )
-                                    .on_hover_text("Permanently delete this waypoint.")
+                                    .on_hover_text(tr(
+                                        ui,
+                                        "Permanently delete this waypoint.",
+                                        "Удалить путевую точку без возможности восстановления.",
+                                    ))
                                     .clicked()
                                 {
                                     actions.delete_index = orig_idx;
@@ -319,69 +342,112 @@ pub(crate) fn show_waypoint_table(
         });
 }
 
-/// Renders the add / edit waypoint form and applies changes immediately.
-pub(crate) fn show_add_waypoint_form(app: &mut MyApp, ui: &mut egui::Ui) {
+fn show_waypoint_fields(app: &mut MyApp, ui: &mut egui::Ui) {
     egui::Grid::new("add_waypoint_grid")
         .num_columns(2)
         .spacing([8.0, 6.0])
         .show(ui, |ui| {
-            ui.label("Coordinates (lat, lon):").on_hover_text(
+            ui.label(tr(
+                ui,
+                "Coordinates (lat, lon):",
+                "Координаты (шир., долг.):",
+            ))
+            .on_hover_text(tr(
+                ui,
                 "WGS-84 latitude and longitude in decimal degrees. \
                      You can also click on the map to fill this field automatically.",
-            );
+                "Широта и долгота WGS-84 в десятичных градусах. \
+                 Можно щёлкнуть по карте, чтобы заполнить поле автоматически.",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut app.new_waypoint_coords)
-                    .hint_text("e.g. 52.3731, 4.8934")
+                    .hint_text(tr(ui, "e.g. 52.3731, 4.8934", "Например, 52.3731, 4.8934"))
                     .desired_width(220.0),
             )
-            .on_hover_text(
+            .on_hover_text(tr(
+                ui,
                 "Enter as \"lat, lon\" in decimal degrees, e.g. 52.3731, 4.8934. \
                  Or click on the map above.",
-            );
+                "Введите широту и долготу в десятичных градусах через запятую, \
+                 например 52.3731, 4.8934, или выберите точку на карте.",
+            ));
             ui.end_row();
 
-            ui.label("Name:")
-                .on_hover_text("Short identifying name for the waypoint.");
+            ui.label(tr(ui, "Name:", "Название:")).on_hover_text(tr(
+                ui,
+                "Short identifying name for the waypoint.",
+                "Короткое название путевой точки.",
+            ));
             ui.text_edit_singleline(&mut app.new_waypoint.name)
-                .on_hover_text("A short, unique name for this waypoint.");
+                .on_hover_text(tr(
+                    ui,
+                    "A short, unique name for this waypoint.",
+                    "Короткое уникальное название путевой точки.",
+                ));
             ui.end_row();
 
-            ui.label("Location:")
-                .on_hover_text("City, area, or place description for the waypoint.");
+            ui.label(tr(ui, "Location:", "Место:")).on_hover_text(tr(
+                ui,
+                "City, area, or place description for the waypoint.",
+                "Город, район или описание места.",
+            ));
             ui.text_edit_singleline(&mut app.new_waypoint.location)
-                .on_hover_text(
+                .on_hover_text(tr(
+                    ui,
                     "Human-readable description of the location, e.g. \"Amsterdam, NL\".",
-                );
+                    "Описание места, например «Амстердам, Нидерланды».",
+                ));
             ui.end_row();
 
-            ui.label("Category:").on_hover_text(
-                "Tag used to group waypoints, e.g. \"Airport\", \"Home\", \"Test\".",
-            );
+            ui.label(tr(ui, "Category:", "Категория:"))
+                .on_hover_text(tr(
+                    ui,
+                    "Tag used to group waypoints, e.g. \"Airport\", \"Home\", \"Test\".",
+                    "Метка для группировки точек, например «Аэропорт», «Дом» или «Тест».",
+                ));
             ui.text_edit_singleline(&mut app.new_waypoint.category)
-                .on_hover_text(
+                .on_hover_text(tr(
+                    ui,
                     "Category label for filtering and grouping, e.g. \"Airport\" or \"City\".",
-                );
+                    "Категория для фильтрации и группировки, например «Аэропорт» или «Город».",
+                ));
             ui.end_row();
         });
+}
 
-    if let Some(err) = &app.new_waypoint_coord_error.clone() {
-        ui.label(egui::RichText::new(err).color(egui::Color32::RED).small());
+/// Renders the add / edit waypoint form and applies changes immediately.
+pub(crate) fn show_add_waypoint_form(app: &mut MyApp, ui: &mut egui::Ui) {
+    show_waypoint_fields(app, ui);
+    if let Some(err) = &app.new_waypoint_coord_error {
+        ui.label(
+            egui::RichText::new(err.text(language(ui)))
+                .color(egui::Color32::RED)
+                .small(),
+        );
     }
 
     ui.add_space(4.0);
 
     let btn_label = if app.editing_index.is_some() {
-        "Update Waypoint"
+        tr(ui, "Update Waypoint", "Обновить путевую точку")
     } else {
-        "Add Waypoint"
+        tr(ui, "Add Waypoint", "Добавить путевую точку")
     };
 
     if ui
         .button(btn_label)
         .on_hover_text(if app.editing_index.is_some() {
-            "Save changes to the selected waypoint."
+            tr(
+                ui,
+                "Save changes to the selected waypoint.",
+                "Сохранить изменения выбранной путевой точки.",
+            )
         } else {
-            "Add a new waypoint to the list using the fields above."
+            tr(
+                ui,
+                "Add a new waypoint to the list using the fields above.",
+                "Добавить путевую точку с указанными данными.",
+            )
         })
         .clicked()
     {
@@ -404,19 +470,25 @@ pub(crate) fn show_add_waypoint_form(app: &mut MyApp, ui: &mut egui::Ui) {
                         app.new_waypoint_coords = String::new();
                     }
                 } else {
-                    app.new_waypoint_coord_error = Some("Enter lat, lon".to_owned());
+                    app.new_waypoint_coord_error =
+                        Some(UiError::new("Enter lat, lon", "Введите широту и долготу."));
                 }
             }
             Err(e) => {
-                app.new_waypoint_coord_error = Some(format!("{e}"));
+                app.new_waypoint_coord_error =
+                    Some(UiError::new(e.to_string(), "Неверный формат координат."));
             }
         }
     }
 
     if app.editing_index.is_some()
         && ui
-            .button("Cancel Edit")
-            .on_hover_text("Discard edits and return to the Add New Waypoint form.")
+            .button(tr(ui, "Cancel Edit", "Отменить правку"))
+            .on_hover_text(tr(
+                ui,
+                "Discard edits and return to the Add New Waypoint form.",
+                "Отменить изменения и вернуться к добавлению путевой точки.",
+            ))
             .clicked()
     {
         app.editing_index = None;

@@ -1,5 +1,6 @@
 //! Static Mode tab - transmits from one fixed position, looping indefinitely.
 
+use crate::ui::language::{tr, tr_format};
 use eframe::egui;
 use egui_extras::Column;
 use walkers::{Map, lat_lon};
@@ -87,7 +88,7 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     let mut new_selected: Option<usize> = None;
 
     group_full_width(ui, |ui| {
-        section_title(ui, "Select from Waypoints");
+        section_title(ui, ("Select from Waypoints", "Выбор путевой точки"));
 
         egui::ScrollArea::vertical()
             .id_salt("sim_static_wp_scroll")
@@ -102,13 +103,13 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                     .striped(true)
                     .header(24.0, |mut row| {
                         row.col(|ui| {
-                            ui.strong("Name");
+                            ui.strong(tr(ui, "Name", "Название"));
                         });
                         row.col(|ui| {
-                            ui.strong("Location");
+                            ui.strong(tr(ui, "Location", "Место"));
                         });
                         row.col(|ui| {
-                            ui.strong("Category");
+                            ui.strong(tr(ui, "Category", "Категория"));
                         });
                     })
                     .body(|mut body| {
@@ -151,36 +152,52 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     let running = app.sim_static_thread.is_some();
     ui.add_enabled_ui(!running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "Static Position");
+            section_title(ui, ("Static Position", "Неподвижная точка"));
 
             ui.horizontal(|ui| {
-                ui.label("Latitude (°): ");
+                ui.label(tr(ui, "Latitude (°): ", "Широта (°): "));
                 ui.text_edit_singleline(&mut app.sim_static_lat)
-                    .on_hover_text("WGS-84 latitude in decimal degrees, e.g. 52.3702");
+                    .on_hover_text(tr(
+                        ui,
+                        "WGS-84 latitude in decimal degrees, e.g. 52.3702",
+                        "Широта WGS-84 в десятичных градусах, например 52.3702.",
+                    ));
             });
             ui.horizontal(|ui| {
-                ui.label("Longitude (°):");
+                ui.label(tr(ui, "Longitude (°):", "Долгота (°):"));
                 ui.text_edit_singleline(&mut app.sim_static_lon)
-                    .on_hover_text("WGS-84 longitude in decimal degrees, e.g. 4.8952");
+                    .on_hover_text(tr(
+                        ui,
+                        "WGS-84 longitude in decimal degrees, e.g. 4.8952",
+                        "Долгота WGS-84 в десятичных градусах, например 4.8952.",
+                    ));
             });
             ui.horizontal(|ui| {
-                ui.label("Altitude (m): ");
+                ui.label(tr(ui, "Altitude (m): ", "Высота (м): "));
                 ui.text_edit_singleline(&mut app.sim_static_alt)
-                    .on_hover_text("Height above WGS-84 ellipsoid in metres");
+                    .on_hover_text(tr(
+                        ui,
+                        "Height above WGS-84 ellipsoid in metres",
+                        "Высота над эллипсоидом WGS-84 в метрах.",
+                    ));
             });
             ui.horizontal(|ui| {
-                ui.label("Loop duration:");
+                ui.label(tr(ui, "Loop duration:", "Длительность цикла:"));
                 ui.add(
                     egui::DragValue::new(&mut app.sim_static_loop_duration)
                         .range(30.0..=3600.0)
                         .speed(10.0)
-                        .suffix(" s"),
+                        .suffix(tr(ui, " s", " с")),
                 )
-                .on_hover_text(
+                .on_hover_text(tr(
+                    ui,
                     "Duration of each simulation pass before the loop restarts.\n\
                      GPS receivers need ≥ 30 s to acquire a signal.\n\
                      Recommended: ≥ 300 s.",
-                );
+                    "Длительность прохода до перезапуска цикла.\n\
+                     Приёмникам GPS нужно не менее 30 с для захвата сигнала.\n\
+                     Рекомендуется не менее 300 с.",
+                ));
             });
         });
     });
@@ -194,9 +211,13 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         !app.sim_static_lon.trim().is_empty() && app.sim_static_lon.trim().parse::<f64>().is_ok();
     if !lat_ok || !lon_ok {
         ui.label(
-            egui::RichText::new("Enter a valid latitude and longitude to enable start.")
-                .small()
-                .color(egui::Color32::YELLOW),
+            egui::RichText::new(tr(
+                ui,
+                "Enter a valid latitude and longitude to enable start.",
+                "Для запуска введите допустимые широту и долготу.",
+            ))
+            .small()
+            .color(egui::Color32::YELLOW),
         );
     }
 
@@ -204,39 +225,14 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 
     // ── Status panel ──────────────────────────────────────────────────────────
     group_full_width(ui, |ui| {
-        section_title(ui, "Status");
+        section_title(ui, ("Status", "Состояние"));
 
         let state = match app.sim_static_state.lock() {
             Ok(guard) => guard.clone(),
             Err(_) => crate::simulator::SimState::default(),
         };
 
-        let (status_text, status_colour) = match &state.status {
-            crate::simulator::SimStatus::Idle => ("Idle", egui::Color32::GRAY),
-            crate::simulator::SimStatus::Running => ("Running (looping)…", egui::Color32::GREEN),
-            crate::simulator::SimStatus::Done => ("Done", egui::Color32::LIGHT_BLUE),
-            crate::simulator::SimStatus::Stopped => ("Stopped by user", egui::Color32::GOLD),
-            crate::simulator::SimStatus::Error => ("Error", egui::Color32::RED),
-        };
-        ui.label(egui::RichText::new(status_text).color(status_colour));
-
-        if state.loop_count > 0 {
-            ui.label(format!("Loop pass: {}", state.loop_count))
-                .on_hover_text("Number of completed loop passes since the simulation started.");
-        }
-
-        if let Some(err) = &state.error {
-            ui.horizontal(|ui| {
-                ui.colored_label(egui::Color32::RED, err);
-                if ui
-                    .small_button("Copy")
-                    .on_hover_text("Copy error message to clipboard.")
-                    .clicked()
-                {
-                    ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(err.clone())));
-                }
-            });
-        }
+        super::show_status(ui, &state, crate::app::SimTab::Static, false);
 
         let progress = if state.total_steps > 0 {
             state.current_step as f32 / state.total_steps as f32
@@ -245,31 +241,39 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         };
         ui.add(
             egui::ProgressBar::new(progress)
-                .text(format!(
+                .text(tr_format!(
+                    ui,
                     "{:.0}%  ({:.0} s / {:.0} s)",
+                    "{:.0}%  ({:.0} с / {:.0} с)",
                     progress * 100.0,
                     state.current_step as f64 / 10.0,
                     state.total_steps as f64 / 10.0,
                 ))
                 .desired_width(500.0),
         )
-        .on_hover_text("Progress through the current loop pass: elapsed / loop duration.");
+        .on_hover_text(tr(
+            ui,
+            "Progress through the current loop pass: elapsed / loop duration.",
+            "Ход текущего прохода: прошедшее время / длительность цикла.",
+        ));
 
-        ui.label(format!(
+        ui.label(tr_format!(
+            ui,
             "Bytes transmitted: {:.2} MB",
+            "Передано данных: {:.2} МБ",
             state.bytes_sent as f64 / 1_000_000.0
         ))
-        .on_hover_text("Total IQ data sent to the HackRF USB bulk endpoint.");
+        .on_hover_text(tr(
+            ui,
+            "Total IQ data sent to the HackRF USB bulk endpoint.",
+            "Объём данных IQ, переданных через USB в HackRF.",
+        ));
 
         if state.status == crate::simulator::SimStatus::Running
             || state.status == crate::simulator::SimStatus::Done
         {
             if state.lat_deg != 0.0 || state.lon_deg != 0.0 {
-                ui.label(format!(
-                    "Position: {:.6}°, {:.6}°  alt {:.1} m",
-                    state.lat_deg, state.lon_deg, state.height_m
-                ))
-                .on_hover_text("Most recent simulated receiver position (lat, lon, height).");
+                super::show_position(ui, &state);
             }
 
             if !state.satellites.is_empty() {

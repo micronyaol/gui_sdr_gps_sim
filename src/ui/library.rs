@@ -1,5 +1,6 @@
 //! Manage UMF Routes page - the saved-route library table.
 
+use crate::ui::language::{point_count, tr, tr_format};
 use eframe::egui;
 use walkers::{Map, lat_lon};
 
@@ -37,7 +38,12 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
             .map(|e| e.name.clone())
             .unwrap_or_default();
 
-        page_heading(ui, &format!("Edit Route: {route_name}"));
+        let title = tr_format!(
+            ui,
+            "Edit Route: {route_name}",
+            "Редактирование маршрута: {route_name}"
+        );
+        page_heading(ui, &title);
         map_split(
             ui,
             "library_edit_split",
@@ -76,31 +82,43 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
             |state, ui| {
                 let app = &mut *state.0;
                 let actions = &mut *state.1;
-                ui.label(
-            egui::RichText::new(
-                "Drag vertices to reposition them.  Click on the map to add a point at the end.",
-            )
-            .weak(),
-        );
+                ui.label(egui::RichText::new(tr(ui,
+                    "Drag vertices to reposition them.  Click on the map to add a point at the end.",
+                    "Перетаскивайте вершины, чтобы перемещать их. Щёлкните по карте, чтобы добавить точку в конец маршрута.",
+                )).weak());
 
                 let n = app.lib_edit_points.len();
-                ui.label(format!("{n} point{}", if n == 1 { "" } else { "s" }));
+                ui.label(point_count(ui, n, false));
 
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui
-                        .button("Done")
-                        .on_hover_text("Finish editing and return to the route library view.")
+                        .button(tr(ui, "Done", "Готово"))
+                        .on_hover_text(tr(
+                            ui,
+                            "Finish editing and return to the route library view.",
+                            "Завершить редактирование и вернуться к библиотеке маршрутов.",
+                        ))
                         .clicked()
                     {
                         actions.done_editing = true;
                     }
                     if ui
-                        .add_enabled(n >= 2, egui::Button::new("Open in Draw Route"))
-                        .on_hover_text(
+                        .add_enabled(
+                            n >= 2,
+                            egui::Button::new(tr(
+                                ui,
+                                "Open in Draw Route",
+                                "Открыть в редакторе маршрута",
+                            )),
+                        )
+                        .on_hover_text(tr(
+                            ui,
                             "Transfer the edited route to Create UMF Route → Draw route \
                      so it can be re-segmentized and saved as a new CSV.",
-                        )
+                            "Перенести маршрут в «Создание маршрута UMF → Нарисовать маршрут», \
+                             чтобы пересчитать точки и сохранить новый CSV.",
+                        ))
                         .clicked()
                     {
                         actions.open_in_draw = true;
@@ -113,7 +131,8 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
     }
 
     // ── Normal library view ───────────────────────────────────────────────────
-    page_heading(ui, "Manage UMF Routes");
+    let title = tr(ui, "Manage UMF Routes", "Библиотека маршрутов UMF");
+    page_heading(ui, title);
 
     map_split(
         ui,
@@ -149,7 +168,14 @@ pub(crate) fn show_routes_page(app: &mut MyApp, ui: &mut egui::Ui) -> RouteLibra
         |state, ui| {
             show_library_table(state.0, ui, state.1);
             if state.0.lib_route_points.is_empty() {
-                ui.label(egui::RichText::new("Select a route to preview it on the map.").weak());
+                ui.label(
+                    egui::RichText::new(tr(
+                        ui,
+                        "Select a route to preview it on the map.",
+                        "Выберите маршрут, чтобы посмотреть его на карте.",
+                    ))
+                    .weak(),
+                );
             }
         },
     );
@@ -165,8 +191,12 @@ pub(crate) fn show_library_table(
     if app.library.is_empty() {
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new("No routes in library. Press \"Rescan Library\" to populate.")
-                .weak(),
+            egui::RichText::new(tr(
+                ui,
+                "No routes in library. Press \"Rescan Library\" to populate.",
+                "В библиотеке пока нет маршрутов.",
+            ))
+            .weak(),
         );
         return;
     }
@@ -186,22 +216,22 @@ pub(crate) fn show_library_table(
                 .striped(true)
                 .header(24.0, |mut row| {
                     row.col(|ui| {
-                        ui.strong("Route Name");
+                        ui.strong(tr(ui, "Route Name", "Маршрут"));
                     });
                     row.col(|ui| {
-                        ui.strong("Distance");
+                        ui.strong(tr(ui, "Distance", "Расстояние"));
                     });
                     row.col(|ui| {
-                        ui.strong("Duration");
+                        ui.strong(tr(ui, "Duration", "Длительность"));
                     });
                     row.col(|ui| {
-                        ui.strong("Velocity");
+                        ui.strong(tr(ui, "Velocity", "Скорость"));
                     });
                     row.col(|ui| {
-                        ui.strong("Edit");
+                        ui.strong(tr(ui, "Edit", "Правка"));
                     });
                     row.col(|ui| {
-                        ui.strong("Delete");
+                        ui.strong(tr(ui, "Delete", "Удалить"));
                     });
                 })
                 .body(|mut body| {
@@ -213,20 +243,21 @@ pub(crate) fn show_library_table(
                                 ui.label(&entry.name);
                             });
                             row.col(|ui| {
-                                ui.label(format!("{:.2} km", entry.distance_m / 1000.0));
+                                ui.label(tr_format!(ui, "{:.2} km", "{:.2} км", entry.distance_m / 1000.0));
                             });
                             row.col(|ui| {
                                 ui.label(format_duration(entry.duration_s));
                             });
                             row.col(|ui| {
-                                ui.label(format!("{:.1} km/h", entry.velocity_kmh));
+                                ui.label(tr_format!(ui, "{:.1} km/h", "{:.1} км/ч", entry.velocity_kmh));
                             });
                             row.col(|ui| {
                                 if ui
-                                    .small_button("Edit")
-                                    .on_hover_text(
+                                    .small_button(tr(ui, "Edit", "Правка"))
+                                    .on_hover_text(tr(ui,
                                         "Open this route in the map editor to drag/add vertices.",
-                                    )
+                                        "Открыть маршрут в редакторе карты, чтобы перемещать и добавлять вершины.",
+                                    ))
                                     .clicked()
                                 {
                                     actions.edit_row = Some(i);
@@ -235,12 +266,13 @@ pub(crate) fn show_library_table(
                             row.col(|ui| {
                                 if ui
                                     .small_button(
-                                        egui::RichText::new("Delete")
+                                        egui::RichText::new(tr(ui, "Delete", "Удалить"))
                                             .color(egui::Color32::from_rgb(200, 60, 60)),
                                     )
-                                    .on_hover_text(
+                                    .on_hover_text(tr(ui,
                                         "Permanently delete this route's CSV and GeoJSON files.",
-                                    )
+                                        "Удалить файлы CSV и GeoJSON этого маршрута без возможности восстановления.",
+                                    ))
                                     .clicked()
                                 {
                                     actions.delete_row = Some(i);

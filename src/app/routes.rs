@@ -1,7 +1,7 @@
 //! Route generation - turning the Create UMF Route form into a transmit-point
 //! CSV, via the `BRouter` API, a drawn polyline, or a `GeoJSON` file on disk.
 
-use crate::app::{AppStatus, MyApp, RouteSource};
+use crate::app::{AppStatus, MyApp, RouteSource, UiError};
 use crate::geo::parse_coords;
 use crate::route::run_pipeline;
 
@@ -10,7 +10,10 @@ impl MyApp {
     pub fn generate(&mut self) {
         let route_name = self.route_name.trim().to_owned();
         if route_name.is_empty() {
-            self.status = AppStatus::Error("Route name must not be empty.".to_owned());
+            self.status = AppStatus::Error(UiError::new(
+                "Route name must not be empty.",
+                "Введите название маршрута.",
+            ));
             return;
         }
         let velocity: f64 = self.velocity.trim().parse().unwrap_or(3.0);
@@ -35,11 +38,17 @@ impl MyApp {
         match parse_coords(&self.start.text) {
             Ok(coords) if coords.len() >= 2 => route_points.push([coords[1], coords[0]]),
             Ok(_) => {
-                self.status = AppStatus::Error("Start: enter lat, lon".to_owned());
+                self.status = AppStatus::Error(UiError::new(
+                    "Start: enter lat, lon",
+                    "Начало: введите широту и долготу.",
+                ));
                 return;
             }
             Err(e) => {
-                self.status = AppStatus::Error(format!("Start: {e}"));
+                self.status = AppStatus::Error(UiError::new(
+                    format!("Start: {e}"),
+                    "Начало: неверный формат координат.",
+                ));
                 return;
             }
         }
@@ -48,11 +57,19 @@ impl MyApp {
             match parse_coords(&via.text) {
                 Ok(coords) if coords.len() >= 2 => route_points.push([coords[1], coords[0]]),
                 Ok(_) => {
-                    self.status = AppStatus::Error(format!("Via {}: enter lat, lon", i + 1));
+                    let point = i + 1;
+                    self.status = AppStatus::Error(UiError::new(
+                        format!("Via {point}: enter lat, lon"),
+                        format!("Точка {point}: введите широту и долготу."),
+                    ));
                     return;
                 }
                 Err(e) => {
-                    self.status = AppStatus::Error(format!("Via {}: {e}", i + 1));
+                    let point = i + 1;
+                    self.status = AppStatus::Error(UiError::new(
+                        format!("Via {point}: {e}"),
+                        format!("Точка {point}: неверный формат координат."),
+                    ));
                     return;
                 }
             }
@@ -61,11 +78,17 @@ impl MyApp {
         match parse_coords(&self.end.text) {
             Ok(coords) if coords.len() >= 2 => route_points.push([coords[1], coords[0]]),
             Ok(_) => {
-                self.status = AppStatus::Error("End: enter lat, lon".to_owned());
+                self.status = AppStatus::Error(UiError::new(
+                    "End: enter lat, lon",
+                    "Конец: введите широту и долготу.",
+                ));
                 return;
             }
             Err(e) => {
-                self.status = AppStatus::Error(format!("End: {e}"));
+                self.status = AppStatus::Error(UiError::new(
+                    format!("End: {e}"),
+                    "Конец: неверный формат координат.",
+                ));
                 return;
             }
         }
@@ -85,7 +108,10 @@ impl MyApp {
     /// writes it to `umf/drawn_route.geojson`, then runs the segmentation pipeline.
     fn generate_from_drawn_route(&mut self, route_name: String, velocity: f64) {
         if self.draw_route_points.len() < 2 {
-            self.status = AppStatus::Error("Draw at least 2 points on the map first.".to_owned());
+            self.status = AppStatus::Error(UiError::new(
+                "Draw at least 2 points on the map first.",
+                "Добавьте на карту как минимум две точки.",
+            ));
             return;
         }
 
@@ -105,7 +131,10 @@ impl MyApp {
         })) {
             Ok(s) => s,
             Err(e) => {
-                self.status = AppStatus::Error(format!("Failed to serialise route: {e}"));
+                self.status = AppStatus::Error(UiError::new(
+                    format!("Failed to serialise route: {e}"),
+                    format!("Не удалось сериализовать маршрут: {e}"),
+                ));
                 return;
             }
         };
@@ -113,13 +142,19 @@ impl MyApp {
         let path = match crate::paths::umf_dir() {
             Ok(dir) => dir.join("drawn_route.geojson"),
             Err(e) => {
-                self.status = AppStatus::Error(e);
+                self.status = AppStatus::Error(UiError::diagnostic(
+                    e,
+                    "Не удалось открыть каталог маршрутов",
+                ));
                 return;
             }
         };
 
         if let Err(e) = std::fs::write(&path, geojson) {
-            self.status = AppStatus::Error(format!("Failed to write GeoJSON: {e}"));
+            self.status = AppStatus::Error(UiError::new(
+                format!("Failed to write GeoJSON: {e}"),
+                format!("Не удалось записать GeoJSON: {e}"),
+            ));
             return;
         }
 
@@ -134,7 +169,10 @@ impl MyApp {
     /// `GeoJSON`-file branch of [`Self::generate`].
     fn generate_from_geojson_file(&mut self, route_name: String, velocity: f64) {
         let Some(path) = self.route_geojson_path.clone() else {
-            self.status = AppStatus::Error("No GeoJSON file selected.".to_owned());
+            self.status = AppStatus::Error(UiError::new(
+                "No GeoJSON file selected.",
+                "Файл GeoJSON не выбран.",
+            ));
             return;
         };
         self.status = AppStatus::Working;

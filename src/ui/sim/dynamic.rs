@@ -1,6 +1,7 @@
 //! Dynamic Mode tab - replays a UMF motion file and follows the simulated
 //! position on a live map.
 
+use crate::ui::language::{tr, tr_format};
 use eframe::egui;
 use egui_extras::Column;
 use walkers::{Map, lat_lon};
@@ -102,17 +103,22 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 
     // ── Input files ──────────────────────────────────────────────────────────
     group_full_width(ui, |ui| {
-        section_title(ui, "Input Files");
+        section_title(ui, ("Input Files", "Входные файлы"));
 
+        let label = tr(ui, "Motion CSV (ECEF)", "Файл движения CSV (ECEF)");
         if sim_file_row(
             ui,
-            "Motion CSV (ECEF)",
+            label,
             &app.sim_motion_path,
             app.sim_motion_dialog.is_some(),
         ) {
             app.sim_motion_dialog = Some(crate::simulator::open_file_dialog(
-                "Select User Motion File (ECEF x,y,z CSV)",
-                &[("CSV files", &["csv"])],
+                tr(
+                    ui,
+                    "Select User Motion File (ECEF x,y,z CSV)",
+                    "Выберите файл движения (CSV, ECEF x,y,z)",
+                ),
+                &[(tr(ui, "CSV files", "Файлы CSV"), &["csv"])],
                 crate::paths::umf_dir().ok(),
             ));
         }
@@ -124,12 +130,16 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     let running = app.sim_thread.is_some();
     ui.add_enabled_ui(!running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(ui, "Route Library");
+            section_title(ui, ("Route Library", "Библиотека маршрутов"));
 
             if app.library.is_empty() {
                 ui.label(
-                    egui::RichText::new("No routes in library. Go to Manage UMF Routes to scan.")
-                        .weak(),
+                    egui::RichText::new(tr(
+                        ui,
+                        "No routes in library. Go to Manage UMF Routes to scan.",
+                        "Маршрутов нет. Для поиска откройте библиотеку маршрутов UMF.",
+                    ))
+                    .weak(),
                 );
             } else {
                 let mut route_to_load: Option<usize> = None;
@@ -148,16 +158,16 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                             .striped(true)
                             .header(22.0, |mut row| {
                                 row.col(|ui| {
-                                    ui.strong("Route Name");
+                                    ui.strong(tr(ui, "Route Name", "Маршрут"));
                                 });
                                 row.col(|ui| {
-                                    ui.strong("Distance");
+                                    ui.strong(tr(ui, "Distance", "Расстояние"));
                                 });
                                 row.col(|ui| {
-                                    ui.strong("Duration");
+                                    ui.strong(tr(ui, "Duration", "Длительность"));
                                 });
                                 row.col(|ui| {
-                                    ui.strong("Velocity");
+                                    ui.strong(tr(ui, "Velocity", "Скорость"));
                                 });
                             })
                             .body(|mut body| {
@@ -168,8 +178,10 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                                             ui.label(&entry.name);
                                         });
                                         row.col(|ui| {
-                                            ui.label(format!(
+                                            ui.label(tr_format!(
+                                                ui,
                                                 "{:.2} km",
+                                                "{:.2} км",
                                                 entry.distance_m / 1000.0
                                             ));
                                         });
@@ -177,7 +189,12 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                                             ui.label(format_duration(entry.duration_s));
                                         });
                                         row.col(|ui| {
-                                            ui.label(format!("{:.1} km/h", entry.velocity_kmh));
+                                            ui.label(tr_format!(
+                                                ui,
+                                                "{:.1} km/h",
+                                                "{:.1} км/ч",
+                                                entry.velocity_kmh
+                                            ));
                                         });
                                         if row.response().clicked() {
                                             route_to_load = Some(i);
@@ -202,16 +219,24 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         if running {
             let paused = app.sim_pause_flag.load(Ordering::Relaxed);
             let pause_label = if paused {
-                egui::RichText::new("  ▶  Resume  ").size(15.0)
+                egui::RichText::new(tr(ui, "  ▶  Resume  ", "  ▶  Продолжить  ")).size(15.0)
             } else {
-                egui::RichText::new("  ⏸  Pause  ").size(15.0)
+                egui::RichText::new(tr(ui, "  ⏸  Pause  ", "  ⏸  Пауза  ")).size(15.0)
             };
             if ui
                 .button(pause_label)
                 .on_hover_text(if paused {
-                    "Resume route playback from the current position."
+                    tr(
+                        ui,
+                        "Resume route playback from the current position.",
+                        "Продолжить движение с текущей точки.",
+                    )
                 } else {
-                    "Pause the route: hold position and keep transmitting GPS signal."
+                    tr(
+                        ui,
+                        "Pause the route: hold position and keep transmitting GPS signal.",
+                        "Приостановить движение, продолжая передачу сигнала GPS из текущей точки.",
+                    )
                 })
                 .clicked()
             {
@@ -224,7 +249,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 
     // ── Status panel ─────────────────────────────────────────────────────────
     group_full_width(ui, |ui| {
-        section_title(ui, "Status");
+        section_title(ui, ("Status", "Состояние"));
 
         let state = match app.sim_state.lock() {
             Ok(guard) => guard.clone(),
@@ -232,30 +257,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         };
 
         let paused = app.sim_pause_flag.load(Ordering::Relaxed);
-        let (status_text, status_colour) = match &state.status {
-            crate::simulator::SimStatus::Idle => ("Idle", egui::Color32::GRAY),
-            crate::simulator::SimStatus::Running if paused => {
-                ("Paused at current position", egui::Color32::GOLD)
-            }
-            crate::simulator::SimStatus::Running => ("Running…", egui::Color32::GREEN),
-            crate::simulator::SimStatus::Done => ("Done", egui::Color32::LIGHT_BLUE),
-            crate::simulator::SimStatus::Stopped => ("Stopped by user", egui::Color32::GOLD),
-            crate::simulator::SimStatus::Error => ("Error", egui::Color32::RED),
-        };
-        ui.label(egui::RichText::new(status_text).color(status_colour));
-
-        if let Some(err) = &state.error {
-            ui.horizontal(|ui| {
-                ui.colored_label(egui::Color32::RED, err);
-                if ui
-                    .small_button("Copy")
-                    .on_hover_text("Copy error message to clipboard.")
-                    .clicked()
-                {
-                    ui.output_mut(|o| o.commands.push(egui::OutputCommand::CopyText(err.clone())));
-                }
-            });
-        }
+        super::show_status(ui, &state, crate::app::SimTab::Dynamic, paused);
 
         let progress = if state.total_steps > 0 {
             state.current_step as f32 / state.total_steps as f32
@@ -264,31 +266,39 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         };
         ui.add(
             egui::ProgressBar::new(progress)
-                .text(format!(
+                .text(tr_format!(
+                    ui,
                     "{:.0}%  ({:.0} s / {:.0} s)",
+                    "{:.0}%  ({:.0} с / {:.0} с)",
                     progress * 100.0,
                     state.current_step as f64 / 10.0,
                     state.total_steps as f64 / 10.0,
                 ))
                 .desired_width(500.0),
         )
-        .on_hover_text("Simulation progress: elapsed time / total route duration.");
+        .on_hover_text(tr(
+            ui,
+            "Simulation progress: elapsed time / total route duration.",
+            "Ход симуляции: прошедшее время / длительность маршрута.",
+        ));
 
-        ui.label(format!(
+        ui.label(tr_format!(
+            ui,
             "Bytes transmitted: {:.2} MB",
+            "Передано данных: {:.2} МБ",
             state.bytes_sent as f64 / 1_000_000.0
         ))
-        .on_hover_text("Total IQ data sent to the HackRF USB bulk endpoint.");
+        .on_hover_text(tr(
+            ui,
+            "Total IQ data sent to the HackRF USB bulk endpoint.",
+            "Объём данных IQ, переданных через USB в HackRF.",
+        ));
 
         if state.status == crate::simulator::SimStatus::Running
             || state.status == crate::simulator::SimStatus::Done
         {
             if state.lat_deg != 0.0 || state.lon_deg != 0.0 {
-                ui.label(format!(
-                    "Position: {:.6}°, {:.6}°  alt {:.1} m",
-                    state.lat_deg, state.lon_deg, state.height_m
-                ))
-                .on_hover_text("Most recent simulated receiver position (lat, lon, height).");
+                super::show_position(ui, &state);
             }
 
             if !state.satellites.is_empty() {
