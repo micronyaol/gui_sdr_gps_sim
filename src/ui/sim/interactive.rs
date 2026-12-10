@@ -5,7 +5,9 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, map_position, map_split, section_title};
+use crate::ui::widgets::{
+    add_map_zoom_controls, group_full_width, map_position, map_split, section_title,
+};
 
 /// Compute the initial bearing (degrees, 0–360) from one geographic point to another.
 pub(crate) fn geodetic_bearing(from_lat: f64, from_lon: f64, to_lat: f64, to_lon: f64) -> f64 {
@@ -241,11 +243,6 @@ fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
 )]
 fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let running = app.sim_interactive_thread.is_some();
-    ui.label(
-        egui::RichText::new("Click the map to set the starting position or steer while running.")
-            .small()
-            .weak(),
-    );
 
     // ── Process key events while running ─────────────────────────────────────
     if running {
@@ -292,7 +289,7 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
     // ── Starting position ─────────────────────────────────────────────────────
     ui.add_enabled_ui(!running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "Starting Position");
 
             ui.horizontal(|ui| {
@@ -334,7 +331,7 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
         let mut speed_changed = false;
         let mut vert_changed = false;
 
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "Motion Controls");
 
             ui.horizontal(|ui| {
@@ -437,7 +434,7 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
     ui.add_space(8.0);
 
     // ── Status panel ─────────────────────────────────────────────────────────
-    ui.group(|ui| {
+    group_full_width(ui, |ui| {
         section_title(ui, "Status");
 
         let state = match app.sim_interactive_state.lock() {
@@ -474,7 +471,7 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
         };
         ui.add(
             egui::ProgressBar::new(progress)
-                .text(format!("{:.1} s elapsed", state.current_step as f64 / 10.0,))
+                .text(format!("{:.0} s elapsed", state.current_step as f64 / 10.0))
                 .desired_width(500.0),
         )
         .on_hover_text("Simulation time elapsed since start.");
@@ -494,22 +491,12 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
 
         if !state.satellites.is_empty() {
             ui.add_space(4.0);
-            ui.label(format!("Satellites in view: {}", state.satellites.len()));
-            egui::Grid::new("interactive_sat_table")
-                .striped(true)
-                .min_col_width(60.0)
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new("PRN").strong());
-                    ui.label(egui::RichText::new("Azimuth").strong());
-                    ui.label(egui::RichText::new("Elevation").strong());
-                    ui.end_row();
-                    for sat in &state.satellites {
-                        ui.label(format!("G{:02}", sat.prn));
-                        ui.label(format!("{:.1}°", sat.az_deg));
-                        ui.label(format!("{:.1}°", sat.el_deg));
-                        ui.end_row();
-                    }
-                });
+            let sats: Vec<crate::ui::sim::SatRow> = state
+                .satellites
+                .iter()
+                .map(|s| (s.prn, s.constellation, s.az_deg, s.el_deg))
+                .collect();
+            crate::ui::sim::show_sat_status(ui, "interactive_sat_table", &sats);
         }
     });
 }

@@ -4,6 +4,7 @@ use eframe::egui;
 use std::sync::atomic::Ordering;
 
 use crate::app::{MyApp, SimTab};
+use crate::gps_sim::Constellation;
 use crate::ui::sim::dynamic::show_sim_dynamic_tab;
 use crate::ui::sim::fixed::show_sim_static_tab;
 use crate::ui::sim::interactive::show_sim_interactive_tab;
@@ -14,11 +15,19 @@ pub(crate) mod fixed;
 pub(crate) mod interactive;
 pub(crate) mod settings;
 
-pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+/// Fixed header for the GPS simulator page: title plus Start/Stop buttons.
+///
+/// Rendered in a top panel outside the page scroll area so it stays visible.
+pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
     if app.sim_tab != SimTab::Settings {
         app.sim_last_mode = app.sim_tab;
     }
     let mode = app.sim_last_mode;
+    let mode_name = match mode {
+        SimTab::Static => "Static",
+        SimTab::Interactive => "Interactive",
+        SimTab::Settings | SimTab::Dynamic => "Dynamic",
+    };
     ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.heading("GPS L1 C/A Simulator");
@@ -54,8 +63,8 @@ pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::
                     SimTab::Settings => false,
                 };
             if ui
-                .add_enabled(ready, egui::Button::new("▶  Start"))
-                .on_hover_text("Start the selected simulation mode, including from Settings.")
+                .add_enabled(ready, egui::Button::new(format!("▶  Start {mode_name}")))
+                .on_hover_text(format!("Start the {mode_name} simulation mode."))
                 .clicked()
             {
                 match mode {
@@ -67,10 +76,7 @@ pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::
             }
         });
     });
-    ui.separator();
-    ui.add_space(6.0);
-
-    ui.add_space(4.0);
+    ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.selectable_value(&mut app.sim_tab, SimTab::Dynamic, "Dynamic Mode")
             .on_hover_text(
@@ -92,6 +98,46 @@ pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::
             );
     });
     ui.separator();
+}
+
+/// Renders the satellite status line, per-constellation counts and PRN table.
+///
+/// Each row is `(prn, constellation, azimuth°, elevation°)`.
+pub(crate) fn show_sat_status(ui: &mut egui::Ui, table_id: &str, sats: &[SatRow]) {
+    let gps = sats.iter().filter(|s| s.1 == Constellation::Gps).count();
+    let gal = sats.len() - gps;
+    ui.label(format!(
+        "Satellites in view: {} (GPS {gps}, Galileo {gal})",
+        sats.len()
+    ));
+    egui::Grid::new(table_id)
+        .striped(true)
+        .min_col_width(60.0)
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new("Type").strong());
+            ui.label(egui::RichText::new("PRN").strong());
+            ui.label(egui::RichText::new("Azimuth").strong());
+            ui.label(egui::RichText::new("Elevation").strong());
+            ui.end_row();
+            for &(prn, constellation, az_deg, el_deg) in sats {
+                let (name, prefix) = match constellation {
+                    Constellation::Gps => ("GPS", 'G'),
+                    Constellation::Galileo => ("Galileo", 'E'),
+                };
+                ui.label(name);
+                ui.label(format!("{prefix}{prn:02}"));
+                ui.label(format!("{az_deg:.1}°"));
+                ui.label(format!("{el_deg:.1}°"));
+                ui.end_row();
+            }
+        });
+}
+
+/// Satellite row for [`show_sat_status`]: `(prn, constellation, azimuth°, elevation°)`.
+pub(crate) type SatRow = (u8, Constellation, f64, f64);
+
+pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.add_space(4.0);
 
     match app.sim_tab {
         SimTab::Dynamic => show_sim_dynamic_tab(app, ui),

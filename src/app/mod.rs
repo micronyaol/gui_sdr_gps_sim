@@ -26,6 +26,11 @@ pub struct RinexSelection {
     pub(crate) galileo: bool,
 }
 
+pub enum RinexDownloadEvent {
+    Progress { downloaded: u64, total: u64 },
+    Finished(Result<PathBuf, String>),
+}
+
 fn serialize_map_memory<S>(memory: &walkers::MapMemory, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
@@ -140,6 +145,10 @@ pub struct MyApp {
     pub result_tx: mpsc::Sender<Result<usize, String>>,
 
     // ── GPS Simulator ─────────────────────────────────────────────────────────
+    /// Light/dark/system theme chosen in the top bar; persisted across restarts.
+    #[serde(default)]
+    pub theme_preference: egui::ThemePreference,
+
     /// Active tab on the GPS Simulator page.
     pub sim_tab: SimTab,
     /// Most recently selected simulation mode, used while viewing settings.
@@ -179,6 +188,8 @@ pub struct MyApp {
 
     /// Baseband sample rate in Hz.
     pub sim_frequency: usize,
+    /// When true, the sample rate is chosen from the enabled constellations.
+    pub sim_sample_rate_auto: bool,
 
     /// Scenario start time entered by the user.
     /// Empty string means "use ephemeris start"; "now" means current UTC time.
@@ -239,11 +250,15 @@ pub struct MyApp {
 
     /// Receives the result of a background RINEX download task (not persisted).
     #[serde(skip)]
-    pub sim_rinex_download: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+    pub sim_rinex_download: Option<mpsc::Receiver<RinexDownloadEvent>>,
 
     /// Human-readable error from the last failed RINEX download (not persisted).
     #[serde(skip)]
     pub sim_rinex_dl_error: Option<String>,
+
+    /// Fraction downloaded, when the server reports a total size (not persisted).
+    #[serde(skip)]
+    pub sim_rinex_progress: Option<f32>,
 
     // ── Static GPS Simulator ───────────────────────────────────────────────────
     /// Legacy saved selection, used only when migrating old settings.
@@ -491,6 +506,8 @@ impl Default for MyApp {
             sim_txvga_gain: 47,
             sim_amp_enable: false,
             sim_frequency: crate::simulator::GPS_SAMPLE_RATE_HZ,
+            sim_sample_rate_auto: true,
+            theme_preference: egui::ThemePreference::default(),
             sim_start_time: String::new(),
             sim_time_override: false,
             sim_ionospheric_disable: false,
@@ -512,6 +529,7 @@ impl Default for MyApp {
             sim_thread: None,
             sim_rinex_download: None,
             sim_rinex_dl_error: None,
+            sim_rinex_progress: None,
             sim_static_rinex_path: None,
             sim_static_lat: String::new(),
             sim_static_lon: String::new(),
@@ -580,6 +598,18 @@ impl Default for MyApp {
 }
 
 impl MyApp {
+    /// Sample rate used for a simulation run: the Auto rate (3 MHz GPS-only,
+    /// 5 MHz with Galileo) or the manually selected rate.
+    pub fn effective_sample_rate(&self) -> usize {
+        if !self.sim_sample_rate_auto {
+            self.sim_frequency
+        } else if self.sim_use_galileo {
+            crate::simulator::GALILEO_SAMPLE_RATE_HZ
+        } else {
+            crate::simulator::GPS_SAMPLE_RATE_HZ
+        }
+    }
+
     /// Called once by eframe before the first frame.
     /// Restores persisted state when available.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -794,6 +824,18 @@ mod tests {
         assert!(error.is_err());
         assert_eq!(app.sim_rinex_path, restored.sim_rinex_path);
         Ok(())
+    }
+
+    #[test]
+    fn auto_sample_rate_follows_constellations() {
+        let mut app = MyApp::default();
+        assert!(app.sim_sample_rate_auto);
+        assert_eq!(app.effective_sample_rate(), 3_000_000);
+        app.sim_use_galileo = true;
+        assert_eq!(app.effective_sample_rate(), 5_000_000);
+        app.sim_sample_rate_auto = false;
+        app.sim_frequency = 8_000_000;
+        assert_eq!(app.effective_sample_rate(), 8_000_000);
     }
 
     #[test]

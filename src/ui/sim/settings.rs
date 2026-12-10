@@ -3,7 +3,7 @@
 use eframe::egui;
 
 use crate::app::MyApp;
-use crate::ui::widgets::section_title;
+use crate::ui::widgets::{group_full_width, section_title};
 
 #[expect(
     clippy::too_many_lines,
@@ -17,25 +17,31 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
         || app.sim_rinex_analysis.is_some();
 
     ui.add_space(4.0);
-    ui.label(
-        egui::RichText::new("Shared by Dynamic, Static, and Interactive modes.")
-            .weak()
-            .italics(),
-    );
     ui.add_space(6.0);
 
     // ── RINEX navigation data ─────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "RINEX Navigation Data");
-            show_rinex_controls(app, ui);
+            show_rinex_file_controls(app, ui);
+        });
+    });
+    ui.add_space(8.0);
+
+    ui.add_enabled_ui(!either_running, |ui| {
+        group_full_width(ui, |ui| {
+            section_title(ui, "Download Navigation Data");
+            show_rinex_download_controls(app, ui);
+            if let Some(error) = &app.sim_rinex_dl_error {
+                ui.colored_label(egui::Color32::RED, error);
+            }
         });
     });
     ui.add_space(8.0);
 
     // ── Simulation settings ───────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "Simulation Settings");
 
             ui.horizontal(|ui| {
@@ -173,7 +179,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                         "Include Galileo E1 (E1-B data + E1-C pilot, BOC(1,1), I/NAV). Requires Galileo ephemeris in the RINEX file.",
                     );
             });
-            if app.sim_use_galileo && app.sim_frequency < 4_092_000 {
+            if app.sim_use_galileo && app.effective_sample_rate() < 4_092_000 {
                 ui.label(egui::RichText::new(
                     "Sample rate is below Nyquist for an enabled constellation; its signal will alias.",
                 ).small().color(egui::Color32::YELLOW));
@@ -196,7 +202,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 
     // ── Output Sink ───────────────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "Output Sink");
 
             ui.horizontal(|ui| {
@@ -263,7 +269,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 
     // ── HackRF settings ───────────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "HackRF Settings");
 
             ui.horizontal(|ui| {
@@ -279,15 +285,25 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             });
             ui.horizontal(|ui| {
                 ui.label("Sample Rate:").on_hover_text(
-                    "Baseband IQ sample rate for all outputs. Below 2.046 MHz, \
-                         GPS L1 C/A aliases and receiver performance may degrade.",
+                    "Baseband IQ sample rate for all outputs. Auto uses 3 MHz for GPS only \
+                     and 5 MHz when Galileo is enabled. Below 2.046 MHz, \
+                     GPS L1 C/A aliases and receiver performance may degrade.",
                 );
-                ui.add(
-                    egui::Slider::new(&mut app.sim_frequency, 1_250_000..=20_000_000)
-                        .suffix(" Hz")
-                        .step_by(50_000.0),
-                )
-                .on_hover_text("Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).");
+                ui.checkbox(&mut app.sim_sample_rate_auto, "Auto")
+                    .on_hover_text("Choose the sample rate from the enabled constellations.");
+                if app.sim_sample_rate_auto {
+                    ui.label(format!(
+                        "{:.2} MHz",
+                        app.effective_sample_rate() as f64 / 1e6
+                    ));
+                } else {
+                    ui.add(
+                        egui::Slider::new(&mut app.sim_frequency, 1_250_000..=20_000_000)
+                            .suffix(" Hz")
+                            .step_by(50_000.0),
+                    )
+                    .on_hover_text("Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).");
+                }
             });
             ui.horizontal(|ui| {
                 ui.label("Centre frequency:");
@@ -328,14 +344,6 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                     "Enable the HackRF on-board RF amplifier (+11 dB). \
                      Use only when the antenna is connected and in a shielded enclosure.",
                 );
-            ui.label(
-                egui::RichText::new(
-                    "⚠ Transmitting GPS signals may be illegal. \
-                     Use only in a shielded environment.",
-                )
-                .small()
-                .color(egui::Color32::YELLOW),
-            );
         });
     });
 
@@ -349,21 +357,22 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     }
 }
 
-/// RINEX navigation-file controls: format, file selection, download and status.
+/// RINEX navigation-file controls: source format, file selection, download and status.
 ///
-/// Shared by the Settings tab and the top-bar RINEX menu. `ui.close()` only
-/// has an effect inside a menu, so it is safe to call from either place.
-pub(crate) fn show_rinex_controls(app: &mut MyApp, ui: &mut egui::Ui) {
+/// Used by the Settings tab. `ui.close()` only has an effect inside a menu.
+fn show_rinex_file_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     let busy = app.sim_rinex_dialog.is_some()
         || app.sim_rinex_download.is_some()
         || app.sim_rinex_analysis.is_some();
 
+    ui.add_space(4.0);
+
     ui.horizontal(|ui| {
-        ui.label("Selected file:");
+        ui.label("File:");
         let (name, full) = app.sim_rinex_path.as_deref().map_or_else(
             || {
                 (
-                    "None selected".to_owned(),
+                    "No file selected".to_owned(),
                     "No RINEX file selected.".to_owned(),
                 )
             },
@@ -374,13 +383,34 @@ pub(crate) fn show_rinex_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 (name, path.display().to_string())
             },
         );
-        ui.label(egui::RichText::new(name).monospace().weak())
+        ui.label(egui::RichText::new(name).monospace())
             .on_hover_text(full);
+        if ui
+            .add_enabled(!busy, egui::Button::new("Select file…"))
+            .on_hover_text("Choose a RINEX navigation file from disk.")
+            .clicked()
+        {
+            app.sim_rinex_dialog = Some(crate::simulator::open_file_dialog(
+                "Select RINEX Navigation File",
+                &[(
+                    "RINEX Navigation",
+                    &[
+                        "nav", "n", "rnx", "gz", "22n", "23n", "24n", "25n", "26n", "27n",
+                    ],
+                )],
+                crate::rinex::rinex_dir().ok(),
+            ));
+        }
     });
+}
 
-    ui.add_enabled_ui(!busy, |ui| {
-        ui.horizontal(|ui| {
-            ui.label("Format:");
+fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
+    let busy = app.sim_rinex_dialog.is_some()
+        || app.sim_rinex_download.is_some()
+        || app.sim_rinex_analysis.is_some();
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.label("Source format:");
             ui.selectable_value(
                 &mut app.sim_rinex_format,
                 crate::rinex::RinexFormat::Gps,
@@ -396,51 +426,41 @@ pub(crate) fn show_rinex_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 "Merged IGS broadcast file from BKG (no registration). \
                  Contains GPS and Galileo; required for Galileo E1.",
             );
-        });
-        ui.horizontal(|ui| {
-            if ui
-                .button("Select file…")
-                .on_hover_text("Choose a RINEX navigation file from disk.")
-                .clicked()
-            {
-                app.sim_rinex_dialog = Some(crate::simulator::open_file_dialog(
-                    "Select RINEX Navigation File",
-                    &[(
-                        "RINEX Navigation",
-                        &[
-                            "nav", "n", "rnx", "gz", "22n", "23n", "24n", "25n", "26n", "27n",
-                        ],
-                    )],
-                    crate::rinex::rinex_dir().ok(),
-                ));
-                ui.close();
-            }
             let source = match app.sim_rinex_format {
-                crate::rinex::RinexFormat::Gps => "Download today's GPS file from CDDIS.",
+                crate::rinex::RinexFormat::Gps => {
+                    "Download the latest available GPS file from CDDIS."
+                }
                 crate::rinex::RinexFormat::MultiGnss => {
-                    "Download today's multi-GNSS file from BKG (falls back to yesterday)."
+                    "Download the latest available multi-GNSS file from BKG."
                 }
             };
             if ui
-                .button("Download today's file")
+                .button("Download latest file")
                 .on_hover_text(source)
                 .clicked()
             {
                 app.download_rinex();
-                ui.close();
             }
         });
+        if app.sim_rinex_download.is_some() {
+            match app.sim_rinex_progress {
+                Some(progress) => {
+                    ui.add(
+                        egui::ProgressBar::new(progress)
+                            .desired_width(110.0)
+                            .show_percentage(),
+                    )
+                    .on_hover_text("Download progress");
+                    ui.label(format!("{:.0}% downloaded", progress * 100.0));
+                }
+                None => {
+                    ui.label("Downloading…");
+                }
+            }
+        } else if app.sim_rinex_analysis.is_some() {
+            ui.label("Analyzing…");
+        }
     });
-
-    if app.sim_rinex_download.is_some() {
-        ui.label("Downloading…");
-    }
-    if app.sim_rinex_analysis.is_some() {
-        ui.label("Analyzing…");
-    }
-    if let Some(error) = &app.sim_rinex_dl_error {
-        ui.colored_label(egui::Color32::RED, error);
-    }
 }
 
 /// Renders a file-selection row with a label, the selected filename, and a

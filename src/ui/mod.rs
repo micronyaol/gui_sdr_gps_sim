@@ -14,7 +14,7 @@ pub(crate) mod widgets;
 
 use eframe::egui;
 
-use crate::app::{AppStatus, MyApp};
+use crate::app::{AppStatus, MyApp, RinexDownloadEvent};
 use crate::ui::chrome::{show_central_panel, show_nav_panel};
 
 /// Main render entry point — called every frame from `eframe::App::update`.
@@ -106,18 +106,40 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
 
     // Poll a pending RINEX download task.
+    let mut download_finished = None;
+    let mut download_disconnected = false;
     if let Some(rx) = &app.sim_rinex_download {
-        if let Ok(result) = rx.try_recv() {
-            match result {
-                Ok(path) => {
-                    app.analyze_rinex(path);
+        loop {
+            match rx.try_recv() {
+                Ok(RinexDownloadEvent::Progress { downloaded, total }) => {
+                    if total > 0 {
+                        app.sim_rinex_progress =
+                            Some((downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32);
+                    }
                 }
-                Err(e) => {
-                    app.sim_rinex_dl_error = Some(e);
+                Ok(RinexDownloadEvent::Finished(result)) => {
+                    download_finished = Some(result);
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    download_disconnected = true;
+                    break;
                 }
             }
-            app.sim_rinex_download = None;
         }
+    }
+    if let Some(result) = download_finished {
+        app.sim_rinex_download = None;
+        app.sim_rinex_progress = None;
+        match result {
+            Ok(path) => app.analyze_rinex(path),
+            Err(error) => app.sim_rinex_dl_error = Some(error),
+        }
+    } else if download_disconnected {
+        app.sim_rinex_download = None;
+        app.sim_rinex_progress = None;
+        app.sim_rinex_dl_error = Some("RINEX download stopped unexpectedly".to_owned());
     }
     if app.sim_rinex_download.is_some() {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -202,6 +224,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
 
+    ctx.set_theme(app.theme_preference);
     update_map_theme(app, ctx);
     show_nav_panel(app, ctx);
     show_central_panel(app, ctx);

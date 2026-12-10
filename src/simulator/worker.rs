@@ -17,6 +17,8 @@ pub const GPS_L1_HZ: u64 = 1_575_420_000;
 ///
 /// Mirrors `gps_sim::types::consts::SAMPLE_RATE`.
 pub const GPS_SAMPLE_RATE_HZ: usize = 3_000_000;
+/// Auto sample rate when Galileo E1 is enabled (see `MyApp::effective_sample_rate`).
+pub const GALILEO_SAMPLE_RATE_HZ: usize = 5_000_000;
 
 // ── Public entry-points ───────────────────────────────────────────────────────
 
@@ -398,12 +400,14 @@ fn handle_event(
         }
         SimEvent::Satellite {
             prn,
+            constellation,
             az_deg,
             el_deg,
             ..
         } => {
             s.satellites.push(crate::simulator::state::SimSatInfo {
                 prn: *prn,
+                constellation: *constellation,
                 az_deg: *az_deg,
                 el_deg: *el_deg,
             });

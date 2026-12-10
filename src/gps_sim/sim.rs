@@ -65,6 +65,7 @@ pub enum SimEvent {
     /// Per-satellite azimuth/elevation status update (once per second).
     Satellite {
         prn: u8,
+        constellation: Constellation,
         az_deg: f64,
         el_deg: f64,
         active: bool,
@@ -93,8 +94,10 @@ pub enum SimEvent {
 /// Satellite visibility snapshot for GUI display.
 #[derive(Clone, Debug)]
 pub struct SatInfo {
-    /// PRN number (1–32).
+    /// PRN number (1–32 for GPS, 1–36 for Galileo).
     pub prn: u8,
+    /// Constellation the satellite belongs to.
+    pub constellation: Constellation,
     /// Azimuth angle in degrees (0 = North, clockwise).
     pub az_deg: f64,
     /// Elevation angle in degrees above horizon.
@@ -706,6 +709,7 @@ impl Simulator {
                 }
                 SimEvent::Satellite {
                     prn,
+                    constellation,
                     az_deg,
                     el_deg,
                     ..
@@ -713,6 +717,7 @@ impl Simulator {
                     let mut p = prog2.lock().unwrap_or_else(|e| e.into_inner());
                     p.satellites.push(SatInfo {
                         prn: *prn,
+                        constellation: *constellation,
                         az_deg: *az_deg,
                         el_deg: *el_deg,
                     });
@@ -768,7 +773,7 @@ impl Simulator {
             if age > 2.0 * 3_600.0 {
                 let msg = format!(
                     "WARNING: ephemeris is {:.1} h past its reference time (valid \u{b1}2 h). \
-                     Receivers may reject it \u{2014} download today's RINEX file.\n",
+                     Receivers may reject it \u{2014} download a newer RINEX file.\n",
                     age / 3_600.0,
                 );
                 log::warn!("{}", msg.trim_end());
@@ -1743,6 +1748,7 @@ fn generate_iq(
             for ch in &channels {
                 emit(SimEvent::Satellite {
                     prn: ch.prn,
+                    constellation: ch.constellation,
                     az_deg: ch.azel[0].to_degrees(),
                     el_deg: ch.azel[1].to_degrees(),
                     active: true,

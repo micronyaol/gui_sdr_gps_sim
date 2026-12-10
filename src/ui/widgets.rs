@@ -16,16 +16,17 @@ pub(crate) fn map_position(lat: &str, lon: &str) -> Option<walkers::Position> {
 }
 
 pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {
-    if ctx.style().visuals.dark_mode {
-        walkers::HttpTiles::with_options_and_style(
-            walkers::sources::OpenFreeMap,
-            walkers::HttpOptions::default(),
-            dark_map_style(),
-            ctx.clone(),
-        )
+    let style = if ctx.style().visuals.dark_mode {
+        dark_map_style()
     } else {
-        walkers::HttpTiles::new(walkers::sources::OpenStreetMap, ctx.clone())
-    }
+        light_map_style()
+    };
+    walkers::HttpTiles::with_options_and_style(
+        walkers::sources::OpenFreeMap,
+        walkers::HttpOptions::default(),
+        style,
+        ctx.clone(),
+    )
 }
 
 pub(crate) fn map_split<T>(
@@ -35,6 +36,8 @@ pub(crate) fn map_split<T>(
     map: impl FnOnce(&mut T, &mut egui::Ui),
     controls: impl FnOnce(&mut T, &mut egui::Ui),
 ) {
+    /// Minimum width kept for the controls column beside the map.
+    const CONTROLS_MIN_WIDTH: f32 = 320.0;
     let width = ui.available_width();
     let height = (ui.clip_rect().bottom() - ui.cursor().top() - ui.spacing().item_spacing.y - 2.0)
         .max(150.0);
@@ -45,7 +48,7 @@ pub(crate) fn map_split<T>(
             egui::SidePanel::left(egui::Id::new(id))
                 .resizable(true)
                 .default_width(width * 0.5)
-                .width_range(120.0..=(width - 120.0).max(120.0))
+                .width_range(120.0..=(width - CONTROLS_MIN_WIDTH).max(120.0))
                 .show_inside(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     map(state, ui);
@@ -76,6 +79,24 @@ fn dark_map_style() -> walkers::Style {
         ]}"##,
     )
     .expect("embedded dark map style must be valid")
+}
+
+fn light_map_style() -> walkers::Style {
+    serde_json::from_str(
+        r##"{"layers":[
+          {"type":"background","paint":{"background-color":"#f4f1e8"}},
+          {"type":"fill","source-layer":"landcover","paint":{"fill-color":"#e6eadf"}},
+          {"type":"fill","source-layer":"landuse","paint":{"fill-color":"#e9eadf"}},
+          {"type":"fill","source-layer":"water","paint":{"fill-color":"#b9dbe8"}},
+          {"type":"line","source-layer":"waterway","paint":{"line-color":"#8fc5d8","line-width":1}},
+          {"type":"fill","source-layer":"building","paint":{"fill-color":"#d6d3cc"}},
+          {"type":"line","source-layer":"transportation","paint":{"line-color":"#b6aaa0","line-width":1}},
+          {"type":"line","source-layer":"boundary","paint":{"line-color":"#a8a39a","line-width":1}},
+          {"type":"symbol","source-layer":"place","layout":{"text-field":["get","name"],"text-size":12},"paint":{"text-color":"#343a40"}},
+          {"type":"symbol","source-layer":"transportation_name","layout":{"text-field":["get","name"],"text-size":10},"paint":{"text-color":"#4a4a4a"}}
+        ]}"##,
+    )
+    .expect("embedded light map style must be valid")
 }
 
 /// Renders `+`/`-` zoom buttons overlaid in the top-left corner of a map widget.
@@ -115,18 +136,24 @@ pub(crate) fn add_map_zoom_controls(
         .show(ctx, |ui| {
             ui.set_clip_rect(clip_rect);
             ui.set_max_width(map_rect.width().max(0.0));
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.hyperlink_to(
-                        "© OpenStreetMap contributors",
-                        "https://www.openstreetmap.org/copyright",
-                    );
-                    if ctx.style().visuals.dark_mode {
-                        ui.hyperlink_to("OpenFreeMap", "https://openfreemap.org");
-                        ui.hyperlink_to("© OpenMapTiles", "https://openmaptiles.org");
-                    }
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.hyperlink_to(
+                            egui::RichText::new("© OpenStreetMap contributors").small(),
+                            "https://www.openstreetmap.org/copyright",
+                        );
+                        ui.hyperlink_to(
+                            egui::RichText::new("OpenFreeMap").small(),
+                            "https://openfreemap.org",
+                        );
+                        ui.hyperlink_to(
+                            egui::RichText::new("© OpenMapTiles").small(),
+                            "https://openmaptiles.org",
+                        );
+                    });
                 });
-            });
         });
 }
 
@@ -138,6 +165,20 @@ pub(crate) fn page_heading(ui: &mut egui::Ui, title: &str) {
     ui.heading(title);
     ui.separator();
     ui.add_space(6.0);
+}
+
+/// Like `ui.group()`, but the bordered frame fills the available width so its
+/// border follows the width of the surrounding panel.
+pub(crate) fn group_full_width<R>(
+    ui: &mut egui::Ui,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::group(ui.style())
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add_contents(ui)
+        })
+        .inner
 }
 
 /// Renders a bold section title inside a `ui.group()` block.
@@ -199,25 +240,19 @@ pub(crate) fn format_duration(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{dark_map_style, map_position, new_map_tiles};
+    use super::{dark_map_style, light_map_style, map_position, new_map_tiles};
     use walkers::Tiles as _;
 
     #[test]
     fn maps_use_the_selected_theme() {
         let ctx = egui::Context::default();
         ctx.set_visuals(egui::Visuals::light());
-        assert_eq!(
-            new_map_tiles(&ctx).attribution().text,
-            "OpenStreetMap contributors"
-        );
+        let light_attribution = new_map_tiles(&ctx).attribution().text;
+        assert!(light_attribution.contains("OpenFreeMap"));
         ctx.set_visuals(egui::Visuals::dark());
-        assert!(
-            new_map_tiles(&ctx)
-                .attribution()
-                .text
-                .contains("OpenFreeMap")
-        );
+        assert_eq!(new_map_tiles(&ctx).attribution().text, light_attribution);
         assert!(!dark_map_style().layers.is_empty());
+        assert!(!light_map_style().layers.is_empty());
     }
 
     #[test]

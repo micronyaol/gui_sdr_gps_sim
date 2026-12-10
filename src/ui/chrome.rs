@@ -6,7 +6,7 @@ use eframe::egui;
 use crate::app::{AppPage, MyApp};
 use crate::ui::library::show_routes_page;
 use crate::ui::route::show_create_route_page;
-use crate::ui::sim::show_sdr_gps_page;
+use crate::ui::sim::{show_sdr_gps_header, show_sdr_gps_page};
 use crate::ui::waypoints::show_waypoints_page;
 use crate::waypoint::WaypointEntry;
 
@@ -51,9 +51,36 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
             ) {
                 navigate(app, AppPage::ManageUmfRoutes);
             }
-
-            ui.separator();
-            ui.allocate_space(ui.available_size());
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                let response = ui
+                    .add_sized([ui.available_width(), 36.0], egui::Button::new(""))
+                    .on_hover_text("Theme");
+                let center = response.rect.center();
+                let stroke = egui::Stroke::new(1.7, ui.visuals().widgets.inactive.fg_stroke.color);
+                let painter = ui.painter();
+                painter.circle_stroke(center, 4.5, stroke);
+                for angle in [
+                    0.0_f32,
+                    std::f32::consts::FRAC_PI_4,
+                    std::f32::consts::FRAC_PI_2,
+                    3.0 * std::f32::consts::FRAC_PI_4,
+                ] {
+                    let direction = egui::vec2(angle.cos(), angle.sin());
+                    painter
+                        .line_segment([center + direction * 7.0, center + direction * 9.0], stroke);
+                    painter
+                        .line_segment([center - direction * 7.0, center - direction * 9.0], stroke);
+                }
+                egui::Popup::menu(&response).show(|ui| {
+                    for (preference, label) in [
+                        (egui::ThemePreference::System, "System"),
+                        (egui::ThemePreference::Dark, "Dark"),
+                        (egui::ThemePreference::Light, "Light"),
+                    ] {
+                        ui.selectable_value(&mut app.theme_preference, preference, label);
+                    }
+                });
+            });
         });
 }
 
@@ -156,6 +183,9 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
     let current_mode = app.current_mode;
 
     egui::CentralPanel::default().show(ctx, |ui| {
+        if current_mode == AppPage::SdrGpsSimulator {
+            show_sdr_gps_header(app, ui);
+        }
         egui::ScrollArea::vertical()
             .id_salt(format!("page_scroll_{current_mode:?}"))
             .auto_shrink([false; 2])

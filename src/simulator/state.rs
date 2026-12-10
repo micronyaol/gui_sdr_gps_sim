@@ -19,8 +19,10 @@ pub enum SimOutputType {
 /// Satellite visibility snapshot for UI display.
 #[derive(Clone, Debug)]
 pub struct SimSatInfo {
-    /// PRN number (1–32).
+    /// PRN number (1–32 for GPS, 1–36 for Galileo).
     pub prn: u8,
+    /// Constellation the satellite belongs to.
+    pub constellation: crate::gps_sim::Constellation,
     /// Azimuth angle in degrees (0 = North, clockwise).
     pub az_deg: f64,
     /// Elevation angle in degrees above the horizon.

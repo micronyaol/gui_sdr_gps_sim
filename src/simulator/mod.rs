@@ -10,7 +10,9 @@ mod worker;
     reason = "SimSatInfo is part of the public API, consumed by external callers reading SimState::satellites"
 )]
 pub use state::{SimOutputType, SimSatInfo, SimSettings, SimState, SimStatus};
-pub use worker::{GPS_L1_HZ, GPS_SAMPLE_RATE_HZ, run, run_interactive, run_static_loop};
+pub use worker::{
+    GALILEO_SAMPLE_RATE_HZ, GPS_L1_HZ, GPS_SAMPLE_RATE_HZ, run, run_interactive, run_static_loop,
+};
 
 use std::{path::PathBuf, sync::mpsc, thread};
 

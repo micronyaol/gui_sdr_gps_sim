@@ -40,6 +40,7 @@ impl MyApp {
         let (tx, rx) = mpsc::channel();
         self.sim_rinex_download = Some(rx);
         self.sim_rinex_dl_error = None;
+        self.sim_rinex_progress = None;
         let (doy, year) = crate::rinex::today_doy_year();
         match self.sim_rinex_format {
             crate::rinex::RinexFormat::Gps => {
@@ -50,13 +51,44 @@ impl MyApp {
                 // std::thread is fully isolated from both Tokio and the UI thread's
                 // COM apartment.
                 std::thread::spawn(move || {
-                    tx.send(crate::rinex::blocking_download_gps(doy, year)).ok();
+                    let progress_tx = tx.clone();
+                    let mut report_progress = move |downloaded, total| {
+                        if progress_tx
+                            .send(crate::app::RinexDownloadEvent::Progress { downloaded, total })
+                            .is_err()
+                        {
+                            log::debug!("RINEX download progress receiver was dropped");
+                        }
+                    };
+                    let result =
+                        crate::rinex::blocking_download_gps(doy, year, &mut report_progress);
+                    if tx
+                        .send(crate::app::RinexDownloadEvent::Finished(result))
+                        .is_err()
+                    {
+                        log::warn!("RINEX download result receiver was dropped");
+                    }
                 });
             }
             crate::rinex::RinexFormat::MultiGnss => {
                 self.rt.spawn(async move {
-                    tx.send(crate::rinex::download_multi_gnss(doy, year).await)
-                        .ok();
+                    let progress_tx = tx.clone();
+                    let mut report_progress = move |downloaded, total| {
+                        if progress_tx
+                            .send(crate::app::RinexDownloadEvent::Progress { downloaded, total })
+                            .is_err()
+                        {
+                            log::debug!("RINEX download progress receiver was dropped");
+                        }
+                    };
+                    let result =
+                        crate::rinex::download_multi_gnss(doy, year, &mut report_progress).await;
+                    if tx
+                        .send(crate::app::RinexDownloadEvent::Finished(result))
+                        .is_err()
+                    {
+                        log::warn!("RINEX download result receiver was dropped");
+                    }
                 });
             }
         }
@@ -91,7 +123,7 @@ impl MyApp {
             .expect("start_simulation requires sim_motion_path; caller must check");
 
         let settings = crate::simulator::SimSettings {
-            frequency: self.sim_frequency,
+            frequency: self.effective_sample_rate(),
             txvga_gain: self.sim_txvga_gain,
             amp_enable: self.sim_amp_enable,
             start_time: if self.sim_start_time.trim().is_empty() {
@@ -170,7 +202,7 @@ impl MyApp {
         let loop_duration = self.sim_static_loop_duration;
 
         let settings = crate::simulator::SimSettings {
-            frequency: self.sim_frequency,
+            frequency: self.effective_sample_rate(),
             txvga_gain: self.sim_txvga_gain,
             amp_enable: self.sim_amp_enable,
             start_time: if self.sim_start_time.trim().is_empty() {
@@ -259,7 +291,7 @@ impl MyApp {
         let alt: f64 = self.sim_interactive_alt.trim().parse().unwrap_or(10.0);
 
         let settings = crate::simulator::SimSettings {
-            frequency: self.sim_frequency,
+            frequency: self.effective_sample_rate(),
             txvga_gain: self.sim_txvga_gain,
             amp_enable: self.sim_amp_enable,
             start_time: if self.sim_start_time.trim().is_empty() {

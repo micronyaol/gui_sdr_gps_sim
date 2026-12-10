@@ -6,7 +6,9 @@ use walkers::{Map, lat_lon};
 
 use crate::app::MyApp;
 use crate::map_plugin::{ClickCapturePlugin, WaypointMarkerPlugin};
-use crate::ui::widgets::{add_map_zoom_controls, map_position, map_split, section_title};
+use crate::ui::widgets::{
+    add_map_zoom_controls, group_full_width, map_position, map_split, section_title,
+};
 
 pub(crate) fn show_sim_static_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     if !app.waypoints_loaded {
@@ -84,7 +86,7 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     let current_selected = app.sim_static_wp_selected_row;
     let mut new_selected: Option<usize> = None;
 
-    ui.group(|ui| {
+    group_full_width(ui, |ui| {
         section_title(ui, "Select from Waypoints");
 
         egui::ScrollArea::vertical()
@@ -148,7 +150,7 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     // ── Static position ───────────────────────────────────────────────────────
     let running = app.sim_static_thread.is_some();
     ui.add_enabled_ui(!running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "Static Position");
 
             ui.horizontal(|ui| {
@@ -201,7 +203,7 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(8.0);
 
     // ── Status panel ──────────────────────────────────────────────────────────
-    ui.group(|ui| {
+    group_full_width(ui, |ui| {
         section_title(ui, "Status");
 
         let state = match app.sim_static_state.lock() {
@@ -244,7 +246,7 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         ui.add(
             egui::ProgressBar::new(progress)
                 .text(format!(
-                    "{:.0}%  ({:.1} s / {:.1} s)",
+                    "{:.0}%  ({:.0} s / {:.0} s)",
                     progress * 100.0,
                     state.current_step as f64 / 10.0,
                     state.total_steps as f64 / 10.0,
@@ -272,22 +274,12 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 
             if !state.satellites.is_empty() {
                 ui.add_space(4.0);
-                ui.label(format!("Satellites in view: {}", state.satellites.len()));
-                egui::Grid::new("static_sat_table")
-                    .striped(true)
-                    .min_col_width(60.0)
-                    .show(ui, |ui| {
-                        ui.label(egui::RichText::new("PRN").strong());
-                        ui.label(egui::RichText::new("Azimuth").strong());
-                        ui.label(egui::RichText::new("Elevation").strong());
-                        ui.end_row();
-                        for sat in &state.satellites {
-                            ui.label(format!("G{:02}", sat.prn));
-                            ui.label(format!("{:.1}°", sat.az_deg));
-                            ui.label(format!("{:.1}°", sat.el_deg));
-                            ui.end_row();
-                        }
-                    });
+                let sats: Vec<crate::ui::sim::SatRow> = state
+                    .satellites
+                    .iter()
+                    .map(|s| (s.prn, s.constellation, s.az_deg, s.el_deg))
+                    .collect();
+                crate::ui::sim::show_sat_status(ui, "static_sat_table", &sats);
             }
         }
     });

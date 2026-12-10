@@ -8,7 +8,9 @@ use walkers::{Map, lat_lon};
 use crate::app::MyApp;
 use crate::map_plugin::{RouteLinePlugin, WaypointMarkerPlugin};
 use crate::ui::sim::settings::sim_file_row;
-use crate::ui::widgets::{add_map_zoom_controls, format_duration, map_split, section_title};
+use crate::ui::widgets::{
+    add_map_zoom_controls, format_duration, group_full_width, map_split, section_title,
+};
 
 pub(crate) fn show_sim_dynamic_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     app.load_library();
@@ -99,7 +101,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(4.0);
 
     // ── Input files ──────────────────────────────────────────────────────────
-    ui.group(|ui| {
+    group_full_width(ui, |ui| {
         section_title(ui, "Input Files");
 
         if sim_file_row(
@@ -121,7 +123,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     // ── Route library ─────────────────────────────────────────────────────────
     let running = app.sim_thread.is_some();
     ui.add_enabled_ui(!running, |ui| {
-        ui.group(|ui| {
+        group_full_width(ui, |ui| {
             section_title(ui, "Route Library");
 
             if app.library.is_empty() {
@@ -190,7 +192,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                     app.load_sim_lib_route(i);
                 }
             }
-        })
+        });
     });
 
     ui.add_space(6.0);
@@ -221,7 +223,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(8.0);
 
     // ── Status panel ─────────────────────────────────────────────────────────
-    ui.group(|ui| {
+    group_full_width(ui, |ui| {
         section_title(ui, "Status");
 
         let state = match app.sim_state.lock() {
@@ -263,7 +265,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         ui.add(
             egui::ProgressBar::new(progress)
                 .text(format!(
-                    "{:.0}%  ({:.1} s / {:.1} s)",
+                    "{:.0}%  ({:.0} s / {:.0} s)",
                     progress * 100.0,
                     state.current_step as f64 / 10.0,
                     state.total_steps as f64 / 10.0,
@@ -291,22 +293,12 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 
             if !state.satellites.is_empty() {
                 ui.add_space(4.0);
-                ui.label(format!("Satellites in view: {}", state.satellites.len()));
-                egui::Grid::new("dyn_sat_table")
-                    .striped(true)
-                    .min_col_width(60.0)
-                    .show(ui, |ui| {
-                        ui.label(egui::RichText::new("PRN").strong());
-                        ui.label(egui::RichText::new("Azimuth").strong());
-                        ui.label(egui::RichText::new("Elevation").strong());
-                        ui.end_row();
-                        for sat in &state.satellites {
-                            ui.label(format!("G{:02}", sat.prn));
-                            ui.label(format!("{:.1}°", sat.az_deg));
-                            ui.label(format!("{:.1}°", sat.el_deg));
-                            ui.end_row();
-                        }
-                    });
+                let sats: Vec<crate::ui::sim::SatRow> = state
+                    .satellites
+                    .iter()
+                    .map(|s| (s.prn, s.constellation, s.az_deg, s.el_deg))
+                    .collect();
+                crate::ui::sim::show_sat_status(ui, "dyn_sat_table", &sats);
             }
         }
     });

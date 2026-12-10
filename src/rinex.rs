@@ -1,9 +1,14 @@
-//! Downloads today's broadcast RINEX navigation file.
+//! Downloads the newest broadcast RINEX navigation file that is available.
+//!
+//! Both formats walk back from today one day at a time, up to
+//! `LOOKBACK_DAYS`, and stop at the first day that has a file.
 //!
 //! * [`RinexFormat::Gps`] (RINEX 2): anonymous FTPS from CDDIS
-//!   (`gdc.cddis.eosdis.nasa.gov`), run on a plain OS thread.
+//!   (`gdc.cddis.eosdis.nasa.gov`), run on a plain OS thread. Falls back to
+//!   HTTPS from CDDIS (`cddis.nasa.gov`) for each day.
 //! * [`RinexFormat::MultiGnss`] (RINEX 3): HTTPS from the BKG IGS archive, which
-//!   needs no registration and carries GPS + Galileo, see [`download_multi_gnss`].
+//!   needs no registration and carries GPS + Galileo, falling back to CDDIS, see
+//!   [`download_multi_gnss`].
 //!
 //! Compressed payloads are decompressed with gzip and written to the
 //! `Rinex_files` directory under the application data root (see
@@ -12,7 +17,11 @@
 use std::path::PathBuf;
 
 const CDDIS_HOST: &str = "gdc.cddis.eosdis.nasa.gov";
+const CDDIS_HTTPS_URL: &str = "https://cddis.nasa.gov/archive/gnss/data/daily";
 const BKG_BRDC_URL: &str = "https://igs.bkg.bund.de/root_ftp/IGS/BRDC";
+
+/// Days to walk back from today before giving up.
+const LOOKBACK_DAYS: u64 = 7;
 
 /// Format used when downloading a broadcast navigation file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -78,17 +87,154 @@ fn date_of(year: u32, doy: u32) -> Result<chrono::NaiveDate, String> {
         .ok_or_else(|| format!("Invalid date: year {year}, day {doy}"))
 }
 
-/// Blocking GPS (RINEX 2) download from CDDIS — called from a `std::thread::spawn` thread.
+/// Returns `(day_of_year, year)` for the day `back` days before `date`.
+fn day_back(date: chrono::NaiveDate, back: u64) -> Result<(u32, u32), String> {
+    use chrono::{Datelike as _, Days};
+    let day = date
+        .checked_sub_days(Days::new(back))
+        .ok_or("Cannot determine earlier date")?;
+    Ok((day.ordinal(), day.year().unsigned_abs()))
+}
+
+/// Builds the HTTP client used for the HTTPS download paths.
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| format!("HTTP client: {e}"))
+}
+
+/// GETs a `.gz` payload. Returns `Ok(None)` on 404 so callers can try the next URL.
+async fn fetch_gz(
+    client: &reqwest::Client,
+    url: &str,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<Option<Vec<u8>>, String> {
+    log::info!("Downloading RINEX from {url}");
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("HTTP request '{url}': {e}"))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let mut response = response
+        .error_for_status()
+        .map_err(|e| format!("HTTP download '{url}': {e}"))?;
+    let total = response.content_length();
+    let mut downloaded = 0_u64;
+    if let Some(total) = total.filter(|total| *total > 0) {
+        progress(0, total);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("HTTP read '{url}': {e}"))?
+    {
+        downloaded = downloaded.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
+        body.extend_from_slice(&chunk);
+        if let Some(total) = total.filter(|total| *total > 0) {
+            progress(downloaded.min(total), total);
+        }
+    }
+    Ok(Some(body))
+}
+
+/// Decodes a gzip payload or accepts an uncompressed RINEX navigation file.
+fn decode_rinex_payload(payload: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+
+    if payload.starts_with(&[0x1f, 0x8b]) {
+        let mut content = Vec::new();
+        flate2::read::GzDecoder::new(payload)
+            .read_to_end(&mut content)
+            .map_err(|e| format!("Gzip decompress: {e}"))?;
+        return Ok(content);
+    }
+    let header: Vec<u8> = payload.iter().take(4096).copied().collect();
+    if header
+        .windows(b"RINEX VERSION / TYPE".len())
+        .any(|window| window == b"RINEX VERSION / TYPE")
+    {
+        return Ok(payload.to_vec());
+    }
+    Err(format!(
+        "Downloaded payload is neither gzip nor a RINEX navigation file ({} bytes)",
+        payload.len()
+    ))
+}
+
+/// Writes already-decoded RINEX content as `name` into [`rinex_dir`].
+fn write_rinex(name: &str, content: &[u8]) -> Result<PathBuf, String> {
+    let out_path = rinex_dir()?.join(name);
+    std::fs::write(&out_path, content)
+        .map_err(|e| format!("Write '{}': {e}", out_path.display()))?;
+    log::info!("RINEX written to {}", out_path.display());
+    Ok(out_path)
+}
+
+/// Blocking GPS (RINEX 2) download — called from a `std::thread::spawn` thread.
 ///
-/// Connects via explicit FTPS, downloads the `.gz` file, decompresses it in
-/// memory, and writes the RINEX nav file to [`rinex_dir`].
+/// Walks back from `doy`/`year` to the newest day that has a file. Each day is
+/// tried over CDDIS FTPS first, then over CDDIS HTTPS.
+pub(crate) fn blocking_download_gps(
+    doy: u32,
+    year: u32,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
+    let date = date_of(year, doy)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("Runtime: {e}"))?;
+    let client = http_client()?;
+
+    let mut last_payload_error = None;
+    for back in 0..=LOOKBACK_DAYS {
+        let (day_doy, day_year) = day_back(date, back)?;
+        let name = filename(day_doy, day_year, RinexFormat::Gps);
+        match ftp_gps_gz(day_doy, day_year, progress) {
+            Ok(payload) => match decode_rinex_payload(&payload) {
+                Ok(content) => return write_rinex(&name, &content),
+                Err(error) => {
+                    log::warn!("Invalid RINEX payload from FTPS: {error}; trying HTTPS");
+                    last_payload_error = Some(error);
+                }
+            },
+            Err(error) => log::warn!("{error}; trying HTTPS"),
+        }
+        let url = format!("{CDDIS_HTTPS_URL}/{day_year}/brdc/{name}.gz");
+        match runtime.block_on(fetch_gz(&client, &url, progress)) {
+            Ok(Some(payload)) => match decode_rinex_payload(&payload) {
+                Ok(content) => return write_rinex(&name, &content),
+                Err(error) => {
+                    log::warn!("Invalid RINEX payload from HTTPS: {error}");
+                    last_payload_error = Some(error);
+                }
+            },
+            Ok(None) => {}
+            Err(error) => log::warn!("{error}"),
+        }
+    }
+    if let Some(error) = last_payload_error {
+        return Err(format!("Downloaded file could not be decoded: {error}"));
+    }
+    Err(format!(
+        "CDDIS has no GPS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it"
+    ))
+}
+
+/// Fetches the gzip-compressed GPS broadcast file for one day over CDDIS FTPS.
+///
+/// Connects via explicit FTPS and returns the raw `.gz` payload.
 ///
 /// A 15-second TCP connect timeout and 30-second socket read/write timeouts
 /// are set so every network operation fails cleanly instead of hanging.
-pub(crate) fn blocking_download_gps(doy: u32, year: u32) -> Result<PathBuf, String> {
-    use std::{io::Read as _, net::ToSocketAddrs as _, time::Duration};
+fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Result<Vec<u8>, String> {
+    use std::{net::ToSocketAddrs as _, time::Duration};
 
-    use flate2::read::GzDecoder;
     use suppaftp::{NativeTlsConnector, NativeTlsFtpStream};
 
     date_of(year, doy)?;
@@ -148,92 +294,94 @@ pub(crate) fn blocking_download_gps(doy: u32, year: u32) -> Result<PathBuf, Stri
 
     let name = filename(doy, year, RinexFormat::Gps);
     let remote = format!("/pub/gps/data/daily/{year}/brdc/{name}.gz");
-    let cursor = ftp
-        .retr_as_buffer(&remote)
+    let total = ftp
+        .size(&remote)
+        .ok()
+        .and_then(|size| u64::try_from(size).ok());
+    if let Some(total) = total.filter(|total| *total > 0) {
+        progress(0, total);
+    }
+    let payload = ftp
+        .retr(&remote, |reader| {
+            let mut payload = Vec::new();
+            let mut buffer = [0_u8; 16 * 1024];
+            let mut downloaded = 0_u64;
+            loop {
+                let count = reader
+                    .read(&mut buffer)
+                    .map_err(suppaftp::FtpError::ConnectionError)?;
+                if count == 0 {
+                    break;
+                }
+                let Some(chunk) = buffer.get(..count) else {
+                    return Err(suppaftp::FtpError::ConnectionError(std::io::Error::other(
+                        "FTP returned a byte count larger than the read buffer",
+                    )));
+                };
+                payload.extend_from_slice(chunk);
+                downloaded = downloaded.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+                if let Some(total) = total.filter(|total| *total > 0) {
+                    progress(downloaded.min(total), total);
+                }
+            }
+            Ok(payload)
+        })
         .map_err(|e| format!("FTP download '{remote}': {e}"))?;
-    let out_path = rinex_dir()?.join(name);
 
     ftp.quit().ok();
 
-    // Decompress the .gz payload in memory.
-    let mut decoder = GzDecoder::new(cursor);
-    let mut content = Vec::new();
-    decoder
-        .read_to_end(&mut content)
-        .map_err(|e| format!("Gzip decompress: {e}"))?;
-
-    std::fs::write(&out_path, &content)
-        .map_err(|e| format!("Write '{}': {e}", out_path.display()))?;
-
-    log::info!("RINEX written to {}", out_path.display());
-    Ok(out_path)
+    Ok(payload)
 }
 
-/// Downloads the merged multi-GNSS broadcast file from BKG over HTTPS.
+/// Downloads the newest multi-GNSS broadcast file (GPS + Galileo, RINEX 3).
 ///
-/// For each day the final IGS file is tried first, then the real-time merged
-/// files, which are the only ones available for the current day. A 404 falls
-/// back to earlier days, up to `MULTI_GNSS_LOOKBACK_DAYS`.
-pub(crate) async fn download_multi_gnss(doy: u32, year: u32) -> Result<PathBuf, String> {
-    use std::{io::Read as _, time::Duration};
-
-    use chrono::{Datelike as _, Days};
-    use flate2::read::GzDecoder;
-
-    const MULTI_GNSS_LOOKBACK_DAYS: u64 = 7;
-
+/// Walks back from `doy`/`year`. For each day, the final IGS file is tried
+/// first, then the real-time merged files, which exist before the final one is
+/// published. Each file is tried on BKG, then on CDDIS HTTPS. Errors and 404s
+/// move on to the next candidate.
+pub(crate) async fn download_multi_gnss(
+    doy: u32,
+    year: u32,
+    progress: &mut impl FnMut(u64, u64),
+) -> Result<PathBuf, String> {
     let date = date_of(year, doy)?;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|e| format!("HTTP client: {e}"))?;
+    let client = http_client()?;
 
-    for back in 0..=MULTI_GNSS_LOOKBACK_DAYS {
-        let day = date
-            .checked_sub_days(Days::new(back))
-            .ok_or("Cannot determine earlier date")?;
-        let day_year = day.year().unsigned_abs();
-        let day_doy = day.ordinal();
+    let mut last_payload_error = None;
+    for back in 0..=LOOKBACK_DAYS {
+        let (day_doy, day_year) = day_back(date, back)?;
         for prefix in MULTI_GNSS_PREFIXES {
             let name = multi_gnss_name(prefix, day_doy, day_year);
-            let url = format!("{BKG_BRDC_URL}/{day_year}/{day_doy:03}/{name}.gz");
-            log::info!("Downloading multi-GNSS broadcast file from {url}");
-
-            let response = client
-                .get(url.as_str())
-                .send()
-                .await
-                .map_err(|e| format!("BKG request '{url}': {e}"))?;
-            if response.status() == reqwest::StatusCode::NOT_FOUND {
-                continue;
+            let urls = [
+                format!("{BKG_BRDC_URL}/{day_year}/{day_doy:03}/{name}.gz"),
+                format!("{CDDIS_HTTPS_URL}/{day_year}/brdc/{name}.gz"),
+            ];
+            for url in &urls {
+                match fetch_gz(&client, url, progress).await {
+                    Ok(Some(payload)) => match decode_rinex_payload(&payload) {
+                        Ok(content) => return write_rinex(&name, &content),
+                        Err(error) => {
+                            log::warn!("Invalid RINEX payload from '{url}': {error}");
+                            last_payload_error = Some(error);
+                        }
+                    },
+                    Ok(None) => {}
+                    Err(e) => log::warn!("{e}"),
+                }
             }
-            let body = response
-                .error_for_status()
-                .map_err(|e| format!("BKG download '{url}': {e}"))?
-                .bytes()
-                .await
-                .map_err(|e| format!("BKG read '{url}': {e}"))?;
-
-            let mut content = Vec::new();
-            GzDecoder::new(&body[..])
-                .read_to_end(&mut content)
-                .map_err(|e| format!("Gzip decompress: {e}"))?;
-            let out_path = rinex_dir()?.join(name);
-            std::fs::write(&out_path, &content)
-                .map_err(|e| format!("Write '{}': {e}", out_path.display()))?;
-
-            log::info!("RINEX written to {}", out_path.display());
-            return Ok(out_path);
         }
     }
+    if let Some(error) = last_payload_error {
+        return Err(format!("Downloaded file could not be decoded: {error}"));
+    }
     Err(format!(
-        "BKG has no multi-GNSS file for {year} day {doy:03} or the {MULTI_GNSS_LOOKBACK_DAYS} days before it"
+        "No multi-GNSS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it on BKG or CDDIS"
     ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RinexFormat, filename};
+    use super::{RinexFormat, decode_rinex_payload, filename};
 
     #[test]
     fn download_names_match_format() {
@@ -242,5 +390,33 @@ mod tests {
             filename(15, 2026, RinexFormat::MultiGnss),
             "BRDC00IGS_R_20260150000_01D_MN.rnx"
         );
+    }
+
+    #[test]
+    fn day_back_crosses_year_boundary() {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).expect("valid date");
+        assert_eq!(super::day_back(date, 0), Ok((2, 2026)));
+        assert_eq!(super::day_back(date, 3), Ok((364, 2025)));
+    }
+
+    #[test]
+    fn rinex_payload_accepts_gzip_and_uncompressed_files() {
+        use std::io::Write as _;
+
+        let content =
+            b"     3.05           NAVIGATION DATA     M                   RINEX VERSION / TYPE\n";
+        assert_eq!(decode_rinex_payload(content), Ok(content.to_vec()));
+
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(content).expect("gzip input");
+        let compressed = encoder.finish().expect("gzip output");
+        assert_eq!(decode_rinex_payload(&compressed), Ok(content.to_vec()));
+    }
+
+    #[test]
+    fn rinex_payload_rejects_non_rinex_http_errors() {
+        let error = decode_rinex_payload(b"<html>not found</html>")
+            .expect_err("HTML error responses are not RINEX");
+        assert!(error.contains("neither gzip nor a RINEX"));
     }
 }
