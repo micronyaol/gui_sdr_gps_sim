@@ -42,6 +42,21 @@ where
     serde::Serialize::serialize(&snapshot, serializer)
 }
 
+fn deserialize_brouter_profile<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let profile = <String as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(match profile.as_str() {
+        "foot-walking" | "foot-hiking" | "wheelchair" => "trekking".to_owned(),
+        "cycling-regular" | "cycling-road" | "cycling-mountain" | "cycling-electric" => {
+            "fastbike".to_owned()
+        }
+        "driving-car" | "driving-hgv" => "car-fast".to_owned(),
+        _ => profile,
+    })
+}
+
 /// Top-level application state, persisted across sessions via eframe storage.
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
@@ -80,8 +95,12 @@ pub struct MyApp {
     #[serde(skip)]
     pub route_name: String,
 
-    /// `ORS` routing profile (e.g. `"foot-walking"`, `"driving-car"`).
-    pub ors_profile: String,
+    /// `BRouter` routing profile (e.g. `"trekking"`, `"fastbike"`, `"car-fast"`).
+    #[serde(
+        alias = "ors_profile",
+        deserialize_with = "deserialize_brouter_profile"
+    )]
+    pub brouter_profile: String,
 
     /// How to obtain the route `GeoJSON` (not persisted).
     #[serde(skip)]
@@ -475,8 +494,8 @@ impl Default for MyApp {
             new_waypoint_coords: String::new(),
             new_waypoint_coord_error: None,
             route_name: String::new(),
-            ors_profile: "foot-walking".to_owned(),
-            route_source: RouteSource::OrsApi,
+            brouter_profile: "trekking".to_owned(),
+            route_source: RouteSource::Brouter,
             route_geojson_path: None,
             route_geojson_dialog: None,
             start: WaypointEntry::default(),
@@ -858,6 +877,13 @@ mod tests {
         assert_eq!(restored.sim_interactive_alt, "10.0");
         assert_eq!(restored.sim_frequency, crate::simulator::GPS_SAMPLE_RATE_HZ);
         assert!(restored.sim_start_time.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_ors_profile_is_mapped_to_brouter() -> Result<(), Box<dyn std::error::Error>> {
+        let restored: MyApp = serde_json::from_str(r#"{"ors_profile":"cycling-road"}"#)?;
+        assert_eq!(restored.brouter_profile, "fastbike");
         Ok(())
     }
 

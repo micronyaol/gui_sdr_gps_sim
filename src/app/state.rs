@@ -13,9 +13,9 @@ pub enum AppPage {
 /// How the `GeoJSON` route geometry is obtained on the [`AppPage::CreateUmfRoute`] page.
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum RouteSource {
-    /// Fetch the route from the `OpenRouteService` directions API.
+    /// Fetch the route from the public `BRouter` routing API.
     #[default]
-    OrsApi,
+    Brouter,
     /// Load a pre-existing `GeoJSON` file from disk.
     GeoJsonFile,
     /// Draw a polyline on the map.

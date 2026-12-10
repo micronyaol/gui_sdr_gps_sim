@@ -51,10 +51,15 @@ Thank you for your interest in contributing! This document explains how to get i
 ```bash
 git clone https://github.com/okiedocus/gui_sdr_gps_sim
 cd gui_sdr_gps_sim
-cargo run
 ```
 
 The Rust toolchain (1.88) is picked up automatically from the `rust-toolchain` file.
+Use `bash build.sh dev` / `bash build.sh release` on Linux/macOS or
+`.\build.ps1 dev` / `.\build.ps1 release` on Windows for a versioned build.
+Each commit advances the three-part version counter; each versioned build
+increments its SemVer `+build` metadata. A complete Git history is required.
+Do not use plain `cargo build` for versioned development builds; it bypasses
+the version-increment script. For unversioned development runs, use `cargo run`.
 
 ### Linux dependencies
 

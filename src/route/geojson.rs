@@ -1,4 +1,4 @@
-//! `GeoJSON` response types for the `OpenRouteService` API.
+//! `GeoJSON` response types used by the routing API.
 
 /// Top-level `GeoJSON` feature collection returned by the routing API.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]

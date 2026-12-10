@@ -33,7 +33,7 @@ pub struct Segment {
 /// apart, which equals one position every 0.1 s at that speed.
 ///
 /// A **carry** value is maintained across segment boundaries so that transmit
-/// points are evenly spaced over the whole route, not reset at every ORS
+/// points are evenly spaced over the whole route, not reset at every route
 /// coordinate. Without this, segments shorter than one step (common in dense
 /// urban routes) produce zero points and are skipped instantly, causing the
 /// effective speed to be much higher than configured.

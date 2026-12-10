@@ -37,7 +37,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
    - [Constellations](#constellations)
    - [SDR output options](#sdr-output-options)
 8. [Create UMF Route](#create-umf-route)
-   - [OpenRouteService API](#openrouteservice-api)
+   - [BRouter API](#brouter-api)
    - [GeoJSON file](#geojson-file)
    - [Draw on map](#draw-on-map)
    - [GPX / KML import](#gpx--kml-import)
@@ -62,7 +62,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | **Interactive simulation** | Steer the receiver position in real time using keyboard controls |
 | **Live map tracking** | Watch the simulated position move along the route on an OpenStreetMap map during playback |
 | **Satellite sky plot** | See which satellites are visible, their azimuth and elevation, updated every second |
-| **ORS route generation** | Fetch a real walking, cycling, or driving route from the OpenRouteService API |
+| **BRouter route generation** | Fetch a walking, cycling, or driving route from the public BRouter service without an API key |
 | **Draw on map** | Click to place and drag route vertices interactively |
 | **GPX / KML import** | Load tracks recorded by GPS devices or exported from mapping tools |
 | **GeoJSON import** | Load any LineString GeoJSON as a route |
@@ -98,7 +98,7 @@ The HackRF driver must be accessible without administrator / root privileges:
 | Requirement | Notes |
 |---|---|
 | **Rust 1.88** | Installed automatically via `rustup` — the `rust-toolchain` file in the repo handles this |
-| **OpenRouteService API key** | Free account at [openrouteservice.org](https://openrouteservice.org/dev/#/signup). Set it as the `ORS_API_KEY` environment variable; only needed for ORS route generation |
+| **Internet connection** | Needed only when fetching a route from the public BRouter service; no API key required |
 
 ---
 
@@ -168,7 +168,7 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 2. **Select a RINEX file** — in **GPS L1 C/A Simulator → Settings → RINEX Navigation Data**, browse for a navigation file or download today's GPS RINEX 2 (CDDIS) or multi-GNSS RINEX 3 (BKG) file.
 
    Download it *shortly before you transmit*. An ephemeris is only valid for about two hours either side of its reference time — beyond that a strict receiver discards it and will never report a position, however clean the signal looks. The app warns you when the file it loaded is more than two hours stale.
-3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the ORS API, set a speed, and click *Generate User Motion File*.
+3. **Create a route** (optional for static mode) — go to **Create UMF Route**, draw a path on the map or fetch one from the public BRouter service, set a speed, and click *Generate User Motion File*.
 4. **Select the route** — back on the GPS Simulator page, click the route in the Route Library table.
 5. **Click Start** — the simulation begins. Watch the position marker move along the route on the live map.
 6. **Check your GNSS receiver** — it should start acquiring satellites and reporting a position within 30–60 seconds, depending on the device. Multi-constellation receivers may acquire faster thanks to the additional Galileo signals.
@@ -323,21 +323,19 @@ The route is saved to `./umf/` and appears immediately in the Route Library.
 
 ---
 
-### OpenRouteService API
+### BRouter API
 
-Fetches a realistic road, path, or cycling route between waypoints using the free [OpenRouteService](https://openrouteservice.org/) directions API.
-
-**Setup:** set the `ORS_API_KEY` environment variable to your API key before starting the app (free account required).
+Fetches a walking, cycling, or driving route between waypoints using the public [BRouter](https://brouter.de/brouter-web/) service. This requires an internet connection but no account or API key. BRouter is elevation-aware; route profiles include walking/hiking, cycling, and car options.
 
 **Steps:**
-1. Choose a **profile**: foot-walking, cycling-regular, driving-car, and more.
+1. Choose a **profile**: walking/hiking, cycling, low-traffic cycling, or driving.
 2. Enter **Start** coordinates (`lat, lon`). Click the field label to pick from your saved Waypoints.
 3. Optionally add one or more **Via** points.
 4. Enter **End** coordinates.
 5. The map shows coloured markers as you type — green (start), orange (via), red (end).
 6. Click **Generate User Motion File**.
 
-The app calls the ORS API, receives a GeoJSON route, converts it to 100 ms transmit points at the configured velocity, and saves the CSV.
+The app calls the public BRouter API, receives a 3D GeoJSON route, converts it to 100 ms transmit points at the configured velocity, and saves the CSV. Public-service availability and acceptable usage are subject to BRouter's service policies.
 
 ---
 
@@ -540,7 +538,7 @@ gui_sdr_gps_sim/
 │   ├── app/                 Application state and the actions the UI defers
 │   │   ├── mod.rs           MyApp struct (serde-persisted), Default, eframe::App
 │   │   ├── state.rs         AppPage / RouteSource / SimTab / AppStatus enums
-│   │   ├── routes.rs        Route generation (ORS, drawn, GeoJSON)
+│   │   ├── routes.rs        Route generation (BRouter, drawn, GeoJSON)
 │   │   ├── library.rs       Route-library scan, load, edit, delete
 │   │   ├── waypoints.rs     Waypoint load/save/edit/delete
 │   │   └── simulation.rs    Simulator start-up and RINEX download
@@ -572,10 +570,10 @@ gui_sdr_gps_sim/
 │   │   ├── hackrf           HackRF USB TX thread
 │   │   └── sim              Simulator::builder() / run()
 │   ├── route/
-│   │   ├── ors.rs           OpenRouteService HTTP client
+│   │   ├── brouter.rs       Public BRouter HTTP client
 │   │   ├── segment.rs       Route → 100 ms transmit points
 │   │   ├── pipeline.rs      End-to-end route generation pipeline
-│   │   └── geojson.rs       ORS GeoJSON response types
+│   │   └── geojson.rs       Routing API GeoJSON response types
 │   ├── library.rs           Route library scanner
 │   ├── rinex.rs             RINEX downloaders (CDDIS FTPS, BKG HTTPS)
 │   ├── waypoint.rs          Waypoint persistence
@@ -607,15 +605,27 @@ cd gui_sdr_gps_sim
 # Run in debug mode
 cargo run
 
-# Build optimised release binary
-cargo build --release
+# Build a versioned development binary
+bash build.sh dev
+
+# Build a versioned release binary
+bash build.sh release
 
 # Run all CI checks (format, lint, tests)
 bash check.sh
 ```
 
-On Windows, run `.\build.ps1` or use the default VS Code build task to build
-`target\release\gui_sdr_gps_sim.exe`. Rust and the MSVC C++ build tools are required.
+On Windows, run `.\build.ps1 dev` or `.\build.ps1 release` (or choose the
+matching VS Code build task). On Linux and macOS, use `bash build.sh dev` or
+`bash build.sh release`. Each invocation updates the version before building.
+Starting from `0.2.1`, each commit advances the first three version components
+as a decimal counter (`0.2.9` becomes `0.3.0` on the next commit); the initial
+92-commit baseline yields `1.1.3`. Each versioned build increments the fourth,
+build component.
+Cargo stores that component as SemVer build metadata, so `1.1.3+1` represents
+the four-part display version `1.1.3.1`. The scripts require the complete Git
+history. Plain `cargo build` and `cargo run` do not increment the version.
+Rust and the MSVC C++ build tools are required on Windows.
 
 Maps use OpenStreetMap tiles in light mode and keyless OpenFreeMap tiles based on
 OpenStreetMap data in dark mode. The last coordinates and global RINEX selection,

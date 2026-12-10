@@ -29,7 +29,7 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 AppPage::CreateUmfRoute,
                 app.current_mode == AppPage::CreateUmfRoute,
                 "Create UMF Route — generate a GPS user-motion CSV file \
-                 from an ORS route, GeoJSON, a drawn polyline, or a GPX/KML import.",
+                 from a BRouter route, GeoJSON, a drawn polyline, or a GPX/KML import.",
             ) {
                 navigate(app, AppPage::CreateUmfRoute);
             }

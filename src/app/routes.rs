@@ -1,5 +1,5 @@
 //! Route generation - turning the Create UMF Route form into a transmit-point
-//! CSV, via the ORS API, a drawn polyline, or a `GeoJSON` file on disk.
+//! CSV, via the `BRouter` API, a drawn polyline, or a `GeoJSON` file on disk.
 
 use crate::app::{AppStatus, MyApp, RouteSource};
 use crate::geo::parse_coords;
@@ -16,7 +16,7 @@ impl MyApp {
         let velocity: f64 = self.velocity.trim().parse().unwrap_or(3.0);
 
         match self.route_source {
-            RouteSource::OrsApi => self.generate_ors(route_name, velocity),
+            RouteSource::Brouter => self.generate_brouter(route_name, velocity),
             RouteSource::GeoJsonFile => self.generate_from_geojson_file(route_name, velocity),
             RouteSource::DrawImport | RouteSource::ImportKmlGpx => {
                 self.generate_from_drawn_route(route_name, velocity);
@@ -24,12 +24,12 @@ impl MyApp {
         }
     }
 
-    /// ORS API branch of [`Self::generate`].
+    /// `BRouter` API branch of [`Self::generate`].
     #[expect(
         clippy::indexing_slicing,
         reason = "coords.len() >= 2 guard makes [0]/[1] safe"
     )]
-    fn generate_ors(&mut self, route_name: String, velocity: f64) {
+    fn generate_brouter(&mut self, route_name: String, velocity: f64) {
         let mut route_points: Vec<[f64; 2]> = Vec::new();
 
         match parse_coords(&self.start.text) {
@@ -70,22 +70,11 @@ impl MyApp {
             }
         }
 
-        let api_key = std::env::var("ORS_API_KEY")
-            .unwrap_or_default()
-            .trim()
-            .to_owned();
-        if api_key.is_empty() {
-            self.status = AppStatus::Error(
-                "No ORS API key. Set the ORS_API_KEY environment variable and restart the app."
-                    .to_owned(),
-            );
-            return;
-        }
-        let profile = self.ors_profile.clone();
+        let profile = self.brouter_profile.clone();
         self.status = AppStatus::Working;
         let tx = self.result_tx.clone();
         self.rt.spawn(async move {
-            let result = run_pipeline(route_points, velocity, route_name, api_key, profile).await;
+            let result = run_pipeline(route_points, velocity, route_name, profile).await;
             tx.send(result).ok();
         });
     }

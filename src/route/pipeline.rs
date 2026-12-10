@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use super::{ors::get_ors_route, segment::segmentize};
+use super::{brouter::get_brouter_route, segment::segmentize};
 use crate::geo::write_transmit_points_to_csv;
 
 /// Runs the full route-generation pipeline.
 ///
-/// 1. Fetches a walking route from `OpenRouteService`.
+/// 1. Fetches a route from the public `BRouter` API.
 /// 2. Splits the route into segments and generates GPS transmit points.
 /// 3. Writes transmit points to `{route_name}.csv`.
 /// 4. Writes the raw route geometry to `{route_name}.geojson`.
@@ -20,10 +20,9 @@ pub async fn run_pipeline(
     route_points: Vec<[f64; 2]>,
     velocity: f64,
     route_name: String,
-    api_key: String,
     profile: String,
 ) -> Result<usize, String> {
-    let (lon, lat, ele, geojson_text) = get_ors_route(route_points, api_key, &profile)
+    let (lon, lat, ele, geojson_text) = get_brouter_route(route_points, &profile)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -47,7 +46,7 @@ pub async fn run_pipeline(
 }
 
 /// Runs the route-generation pipeline using a `GeoJSON` file from disk instead of
-/// calling the `OpenRouteService` API.
+/// calling the `BRouter` API.
 ///
 /// Supports both 2-D (`[lon, lat]`) and 3-D (`[lon, lat, elevation_m]`) coordinate
 /// arrays; missing elevation values default to `0.0`.

@@ -8,8 +8,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build and run natively
 cargo run
 
-# Build for release
-cargo build --release
+# Build versioned development / release binaries
+bash build.sh dev # Windows: .\build.ps1 dev
+bash build.sh release # Windows: .\build.ps1 release
 
 # Run tests
 cargo test --workspace --all-targets --all-features
@@ -27,6 +28,15 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::
 bash check.sh
 ```
 
+Use the platform build script (`build.sh` or `build.ps1`) with `dev` or
+`release` for versioned builds. Starting from `0.2.1`, each Git commit advances
+the first three components as a decimal counter, and each build increments the fourth
+component. Cargo represents that fourth component as SemVer build metadata
+(for example, `1.1.3+1` corresponds to `1.1.3.1`); the scripts need full Git
+history. Do not use `cargo build` for versioned dev builds: it bypasses the
+version-increment script. On Windows run `.\build.ps1 dev`; on Linux/macOS run
+`bash build.sh dev`. Plain `cargo run` remains an unversioned development run.
+
 ## Architecture
 
 Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.88**, edition **2024**. Default window size is **1100×750**, minimum **700×500**.
@@ -39,7 +49,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/lib.rs` | Module declarations; re-exports `MyApp` |
 | `src/app/mod.rs` | `MyApp` struct (all serde-persisted fields), `Default`, `MyApp::new`, `eframe::App` |
 | `src/app/state.rs` | `AppPage` / `RouteSource` / `SimTab` / `AppStatus` enums |
-| `src/app/routes.rs` | `impl MyApp` — `generate()` and the three route-generation paths (ORS, drawn, GeoJSON) |
+| `src/app/routes.rs` | `impl MyApp` — `generate()` and the three route-generation paths (BRouter, drawn, GeoJSON) |
 | `src/app/library.rs` | `impl MyApp` — scanning, loading, editing, and deleting route-library entries |
 | `src/app/waypoints.rs` | `impl MyApp` — waypoint load/save/edit/delete |
 | `src/app/simulation.rs` | `impl MyApp` — `start_*_simulation()`, `download_rinex*()`, `parse_blocked_prns()` |
@@ -53,9 +63,9 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/ui/sim/` | SDR GPS Simulator page: `mod.rs` (tab bar) + `dynamic`, `fixed`, `interactive`, `settings` |
 | `src/waypoint.rs` | `Waypoint` / `WaypointEntry` types; free-fn `load_waypoints` / `save_waypoints` |
 | `src/geo.rs` | `parse_coords`, `lla_to_ecef` (WGS-84), `write_transmit_points_to_csv` |
-| `src/route/ors.rs` | Async HTTP client for the OpenRouteService directions API |
+| `src/route/brouter.rs` | Async HTTP client for the public BRouter routing API |
 | `src/route/segment.rs` | `Segment` struct; `segmentize()` splits a route into GPS transmit points |
-| `src/route/pipeline.rs` | `run_pipeline()` — orchestrates ORS fetch → segmentize → CSV write; `run_pipeline_from_geojson()` skips the ORS call |
+| `src/route/pipeline.rs` | `run_pipeline()` — orchestrates BRouter fetch → segmentize → CSV write; `run_pipeline_from_geojson()` skips the API call |
 | `src/route/geojson.rs` | Serde types for the GeoJSON API response |
 | `src/simulator/mod.rs` | Public API of the simulator module; also hosts `open_file_dialog()` |
 | `src/simulator/state.rs` | `SimSettings`, `SimState`, `SimStatus` — shared between worker and UI |
@@ -71,7 +81,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 
 1. User fills start / via / end fields on the *CreateUmfRoute* page and clicks "Generate CSV".
 2. `MyApp::generate()` parses inputs, then spawns `run_pipeline()` on the Tokio runtime (`self.rt`).
-3. `run_pipeline()` calls `get_ors_route()` → `segmentize()` → `write_transmit_points_to_csv()`.
+3. `run_pipeline()` calls `get_brouter_route()` → `segmentize()` → `write_transmit_points_to_csv()`.
 4. The result is sent back via `mpsc::channel` (`result_tx` / `result_rx`). `ui::update()` polls the channel each frame, updates `AppStatus`, and auto-rescans the route library.
 
 **Data flow for GPS simulation:**

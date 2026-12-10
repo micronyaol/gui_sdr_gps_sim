@@ -109,9 +109,8 @@ pub fn scan_new_routes(umf_dir: &Path, existing: &[RouteEntry]) -> Vec<RouteEntr
 
 /// Attempts to read the total route length in metres from a `GeoJSON` file.
 ///
-/// First tries the `ORS` summary field
-/// (`features[0].properties.summary.distance`); falls back to a haversine
-/// sum over the `LineString` coordinates.
+/// First tries the `BRouter` `track-length` property or the legacy ORS summary
+/// field; falls back to a haversine sum over the `LineString` coordinates.
 fn extract_distance(path: &Path) -> f64 {
     let Ok(text) = std::fs::read_to_string(path) else {
         return 0.0;
@@ -120,11 +119,23 @@ fn extract_distance(path: &Path) -> f64 {
         return 0.0;
     };
 
-    // ORS response: features[0].properties.summary.distance (metres)
-    if let Some(dist) = json
+    distance_from_geojson(&json)
+}
+
+fn distance_from_geojson(json: &serde_json::Value) -> f64 {
+    // BRouter returns track-length as a string; ORS used a numeric summary.
+    let brouter_distance = json
+        .pointer("/features/0/properties/track-length")
+        .and_then(|value| {
+            value.as_f64().or_else(|| {
+                let distance = value.as_str()?;
+                distance.parse::<f64>().ok()
+            })
+        });
+    let legacy_ors_distance = json
         .pointer("/features/0/properties/summary/distance")
-        .and_then(serde_json::Value::as_f64)
-    {
+        .and_then(serde_json::Value::as_f64);
+    if let Some(dist) = brouter_distance.or(legacy_ors_distance) {
         return dist;
     }
 
@@ -159,4 +170,25 @@ fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let a = (d_lat / 2.0).sin().powi(2)
         + lat1.to_radians().cos() * lat2.to_radians().cos() * (d_lon / 2.0).sin().powi(2);
     R * 2.0 * a.sqrt().atan2((1.0 - a).sqrt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::distance_from_geojson;
+
+    #[test]
+    fn reads_brouter_track_length() {
+        let geojson = serde_json::json!({
+            "type": "FeatureCollection",
+            "features": [{
+                "properties": {"track-length": "1817"},
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[13.4, 52.5, 35.0], [13.5, 52.6, 42.0]]
+                }
+            }]
+        });
+
+        assert_eq!(distance_from_geojson(&geojson), 1817.0);
+    }
 }

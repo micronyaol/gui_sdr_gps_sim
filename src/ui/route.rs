@@ -1,4 +1,4 @@
-//! Create UMF Route page - ORS directions, `GeoJSON` import, and the
+//! Create UMF Route page - `BRouter` directions, `GeoJSON` import, and the
 //! draw-a-route map editor.
 
 use eframe::egui;
@@ -8,23 +8,19 @@ use crate::app::{AppStatus, MyApp, RouteSource};
 use crate::map_plugin::{ClickCapturePlugin, PolylinePlugin, WaypointMarkerPlugin};
 use crate::ui::widgets::{add_map_zoom_controls, map_split, page_heading};
 
-/// Available `ORS` routing profiles as `(api_id, display_label)` pairs.
-pub(crate) const ORS_PROFILES: &[(&str, &str)] = &[
-    ("foot-walking", "Foot – Walking"),
-    ("foot-hiking", "Foot – Hiking"),
-    ("cycling-regular", "Cycling – Regular"),
-    ("cycling-road", "Cycling – Road"),
-    ("cycling-mountain", "Cycling – Mountain"),
-    ("cycling-electric", "Cycling – Electric"),
-    ("driving-car", "Driving – Car"),
-    ("driving-hgv", "Driving – HGV"),
-    ("wheelchair", "Wheelchair"),
+/// Available `BRouter` routing profiles as `(profile_id, display_label)` pairs.
+pub(crate) const BROUTER_PROFILES: &[(&str, &str)] = &[
+    ("trekking", "Walking / hiking"),
+    ("fastbike", "Cycling"),
+    ("fastbike-lowtraffic", "Cycling – low traffic"),
+    ("car-fast", "Driving – fastest"),
+    ("car-eco", "Driving – economical"),
 ];
 
-/// Returns the display label for a given `ORS` profile id, or the raw id if
+/// Returns the display label for a given `BRouter` profile id, or the raw id if
 /// not found.
-pub(crate) fn ors_profile_label(profile: &str) -> &str {
-    ORS_PROFILES
+pub(crate) fn brouter_profile_label(profile: &str) -> &str {
+    BROUTER_PROFILES
         .iter()
         .find(|(id, _)| *id == profile)
         .map_or(profile, |(_, label)| label)
@@ -184,7 +180,7 @@ pub(crate) fn show_create_route_page(app: &mut MyApp, ui: &mut egui::Ui) -> Rout
 
 fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageActions) {
     match app.route_source {
-        RouteSource::OrsApi => {
+        RouteSource::Brouter => {
             // ── Map widget ────────────────────────────────────────────────────
             // Build markers from the current text fields before taking mutable
             // borrows on map_tiles / map_memory.
@@ -250,7 +246,7 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
             }
         }
         RouteSource::GeoJsonFile | RouteSource::ImportKmlGpx => {
-            ui.label("Select ORS API or Draw route to use the map.");
+            ui.label("Select BRouter or Draw route to use the map.");
         }
     }
 }
@@ -274,10 +270,9 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
     ui.horizontal(|ui| {
         ui.label("Route source:")
             .on_hover_text("Choose how the route geometry is obtained.");
-        ui.selectable_value(&mut app.route_source, RouteSource::OrsApi, "ORS API")
+        ui.selectable_value(&mut app.route_source, RouteSource::Brouter, "BRouter")
             .on_hover_text(
-                "Fetch a turn-by-turn route from the OpenRouteService API \
-                 between start, optional via points, and end.",
+                "Fetch a route from the public BRouter service. Internet required; no API key.",
             );
         ui.selectable_value(
             &mut app.route_source,
@@ -298,29 +293,29 @@ fn show_route_controls(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePa
     ui.separator();
 
     match app.route_source {
-        RouteSource::OrsApi => {
-            // ── ORS settings ──────────────────────────────────────────────────
+        RouteSource::Brouter => {
+            // ── BRouter settings ──────────────────────────────────────────────
             ui.horizontal(|ui| {
                 ui.label("Profile:").on_hover_text(
                     "Routing profile determines which roads/paths are used \
                          and how the route is calculated.",
                 );
-                egui::ComboBox::from_id_salt("ors_profile")
-                    .selected_text(ors_profile_label(&app.ors_profile))
+                egui::ComboBox::from_id_salt("brouter_profile")
+                    .selected_text(brouter_profile_label(&app.brouter_profile))
                     .show_ui(ui, |ui| {
-                        for &(id, label) in ORS_PROFILES {
-                            ui.selectable_value(&mut app.ors_profile, id.to_owned(), label);
+                        for &(id, label) in BROUTER_PROFILES {
+                            ui.selectable_value(&mut app.brouter_profile, id.to_owned(), label);
                         }
                     })
                     .response
                     .on_hover_text(
-                        "Select the ORS routing profile that matches your simulation scenario.",
+                        "Select a supported BRouter profile. The public service requires an internet connection.",
                     );
             });
 
             ui.separator();
 
-            // ── ORS: start / via / end coordinate inputs ──────────────────────
+            // ── BRouter: start / via / end coordinate inputs ──────────────────
             ui.horizontal(|ui| {
                 ui.label("Start:").on_hover_text("Route start point.");
                 ui.text_edit_singleline(&mut app.start.text).on_hover_text(

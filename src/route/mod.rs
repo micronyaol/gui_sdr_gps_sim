@@ -1,7 +1,7 @@
 // Route generation: API fetching, segmentation, and CSV output.
 
+mod brouter;
 mod geojson;
-mod ors;
 mod pipeline;
 mod segment;
 

@@ -2,6 +2,57 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Run application",
+            "type": "shell",
+            "command": "cargo",
+            "args": [
+                "run"
+            ],
+            "inAgents": true,
+            "problemMatcher": "$rustc"
+        },
+        {
+            "label": "Run all tests",
+            "type": "shell",
+            "command": "cargo",
+            "args": [
+                "test",
+                "--workspace",
+                "--all-targets",
+                "--all-features"
+            ],
+            "inAgents": true,
+            "problemMatcher": "$rustc"
+        },
+        {
+            "label": "Check formatting",
+            "type": "shell",
+            "command": "cargo",
+            "args": [
+                "fmt",
+                "--all",
+                "--",
+                "--check"
+            ],
+            "inAgents": true
+        },
+        {
+            "label": "Build Windows development",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}\\build.ps1",
+                "dev"
+            ],
+            "inAgents": true,
+            "group": "build",
+            "problemMatcher": "$rustc"
+        },
+        {
             "label": "Build Windows release",
             "type": "shell",
             "command": "powershell",
@@ -10,8 +61,10 @@
                 "-ExecutionPolicy",
                 "Bypass",
                 "-File",
-                "${workspaceFolder}\\build.ps1"
+                "${workspaceFolder}\\build.ps1",
+                "release"
             ],
+            "inAgents": true,
             "group": {
                 "kind": "build",
                 "isDefault": true

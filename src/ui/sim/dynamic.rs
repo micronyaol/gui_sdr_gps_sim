@@ -308,7 +308,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 ///
 /// Builds a cumulative distance table so the progress fraction maps to actual
 /// distance along the route rather than to array index. This is required because
-/// ORS waypoints are not evenly spaced: dense urban areas have many short
+/// Routing-service waypoints are not evenly spaced: dense urban areas have many short
 /// segments close together, so a naive index-based mapping makes the marker
 /// appear to crawl there and race through sparse rural sections.
 ///
