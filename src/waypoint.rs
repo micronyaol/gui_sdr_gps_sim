@@ -57,3 +57,47 @@ pub fn save_waypoints(path: &Path, waypoints: &[Waypoint]) {
         Err(e) => log::warn!("Failed to serialize waypoints: {e}"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Waypoint, load_waypoints, save_waypoints};
+
+    #[test]
+    fn missing_waypoint_file_loads_as_empty() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        assert!(load_waypoints(&dir.path().join("waypoints.json")).is_empty());
+    }
+
+    #[test]
+    fn saved_waypoints_round_trip_through_json() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("waypoints.json");
+        let waypoints = vec![Waypoint {
+            lat: 52.1,
+            lon: 4.3,
+            name: "Home".to_owned(),
+            location: "Amsterdam".to_owned(),
+            category: "Personal".to_owned(),
+        }];
+
+        save_waypoints(&path, &waypoints);
+
+        let loaded = load_waypoints(&path);
+        assert_eq!(loaded.len(), 1);
+        let loaded_waypoint = loaded.first().expect("one waypoint");
+        assert_eq!(loaded_waypoint.lat, 52.1);
+        assert_eq!(loaded_waypoint.lon, 4.3);
+        assert_eq!(loaded_waypoint.name, "Home");
+        assert_eq!(loaded_waypoint.location, "Amsterdam");
+        assert_eq!(loaded_waypoint.category, "Personal");
+    }
+
+    #[test]
+    fn malformed_waypoint_json_loads_as_empty() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("waypoints.json");
+        std::fs::write(&path, "{").expect("write invalid JSON");
+
+        assert!(load_waypoints(&path).is_empty());
+    }
+}

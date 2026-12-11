@@ -191,10 +191,10 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                     ui,
                     "Duration of each simulation pass before the loop restarts.\n\
                      GPS receivers need ≥ 30 s to acquire a signal.\n\
-                     Recommended: ≥ 300 s.",
+                     Default: 900 s.",
                     "Длительность прохода до перезапуска цикла.\n\
                      Приёмникам GPS нужно не менее 30 с для захвата сигнала.\n\
-                     Рекомендуется не менее 300 с.",
+                     По умолчанию: 900 с.",
                 ));
             });
         });

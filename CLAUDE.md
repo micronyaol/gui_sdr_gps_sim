@@ -97,7 +97,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 4. Inside `gps_sim`, the signal chain is: RINEX → ephemeris → channel allocator (≤12 SVs) → 100 ms IQ accumulation loop → FIFO (8 × 262 KB) → TX thread → HackRF / IQ file / PortaPack C8 + TXT metadata / UDP / TCP / Null.
 5. The `on_event` callback translates `SimEvent::Progress` into `SimState` updates (`current_step`, `total_steps`, `bytes_sent`). The UI polls `Arc<Mutex<SimState>>` each frame.
 6. The user can cancel at any time via `Arc<AtomicBool>` stop flag passed to the simulator.
-7. Static mode loops indefinitely (each pass re-creates the `Simulator`); `SimState::loop_count` tracks iterations.
+7. Static mode loops indefinitely (each pass re-creates the `Simulator`); each pass defaults to 900 seconds, and `SimState::loop_count` tracks iterations.
 8. Dynamic Mode shows a live-tracking map: `interpolate_route_pos()` in `ui/sim/dynamic.rs` derives the current geographic position from `current_step / total_steps` and centers the map on it each frame.
 
 **`SdrOutput` variants** (defined in `gps_sim/mod.rs`): `HackRf { gain_db, amp }`, `IqFile { path }`, `PortaPackC8 { path }` (writes 8-bit IQ plus `.TXT` metadata at GPS L1 / actual sample rate; uses the shared Auto/manual sample-rate setting), `Null`, `PlutoSdr { host, gain_db }`, `UdpStream { addr }`, `TcpServer { port }`.
@@ -153,6 +153,9 @@ A receiver can acquire and track a perfectly-formed signal and still never repor
 The frame buffer is sized to exactly one frame so the word counter wraps precisely on the frame boundary — a buffer longer than a frame transmits dead words. `Channel::prepare_next_frame()` builds the following frame once the channel reaches word 40, and `advance_nav_bit()` swaps it in at the wrap, carrying `last_word` across so parity chains unbroken. Both are driven by the channel's own word counter rather than the step index, so frames stay aligned with that satellite's Doppler-shifted bit stream.
 
 **Scenario time and ephemeris selection (`sim.rs`) — what a receiver checks that a decoder does not:**
+
+The simulator UI defaults its scenario start time to `now`; an empty field still
+selects the RINEX file's first epoch.
 
 `resolve_start_time(StartTime::Now, ..)` returns the **current** GPS time. It must not fall back to the RINEX file's first epoch — that quietly stamps a run started at 22:00 with a timestamp from midnight. A software receiver still fixes on that signal, because it has no independent clock to disagree with; a phone holds network time and cached assistance data and rejects it. The file's own epoch is used only when the system clock reads before 1980.
 

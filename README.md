@@ -1,13 +1,17 @@
-This project is a **work in progress**. It has not been thoroughly tested across all hardware combinations, operating systems, and use cases. **Your feedback is essential.** If something works, if something breaks, or if something could be better — please [open an issue](https://github.com/okiedocus/gui_sdr_gps_sim/issues) or start a [discussion](https://github.com/okiedocus/gui_sdr_gps_sim/discussions). This is meant to be a community project and every test report, bug report, and suggestion helps.
+This project is a **work in progress**. It has not been thoroughly tested across all hardware combinations, operating systems, and use cases. **Your feedback is essential.** If something works, if something breaks, or if something could be better — please [open an issue](https://github.com/micronyaol/gui_sdr_gps_sim/issues) or start a [discussion](https://github.com/micronyaol/gui_sdr_gps_sim/discussions). This is meant to be a community project and every test report, bug report, and suggestion helps.
 
 ---
 
 # GUI SDR GPS Simulator
 
 A cross-platform desktop application for **generating and transmitting realistic GNSS signals** via a HackRF One software-defined radio. It supports **GPS L1 C/A** and **Galileo E1** — both share the 1575.42 MHz carrier and are combined into a single IQ stream. It includes a full route creation toolset so you can simulate a receiver moving along any path in the world — a city walk, a car journey, a flight — and feed that signal to real GNSS hardware.
-Based on and inspired by https://github.com/osqzss/gps-sdr-sim.git and https://github.com/Mictronics/multi-sdr-gps-sim.git
+
+This repository is a fork of [okiedocus/gui_sdr_gps_sim](https://github.com/okiedocus/gui_sdr_gps_sim), which was based on and inspired by [osqzss/gps-sdr-sim](https://github.com/osqzss/gps-sdr-sim) and [Mictronics/multi-sdr-gps-sim](https://github.com/Mictronics/multi-sdr-gps-sim).
+
+The Galileo E1 signal-generation core (CBOC, GGTO, I/NAV and Galileo RINEX handling) is a Rust port of the Galileo functionality in `gpssim.c` from [shad0w82/gnss-sdr-sim](https://github.com/shad0w82/gnss-sdr-sim). The E1-B/E1-C primary-code tables follow Galileo OS SIS ICD Annex C.7 and were transcribed from the MIT-licensed `gal-osnma-sim` project's `include/PRN_CODE.h`.
 
 Built in Rust using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Runs natively on **Windows, Linux, and macOS**.
+See [CHANGELOG.md](CHANGELOG.md) for the release history and detailed fixes.
 
 > **Legal notice:** Transmitting GPS signals without authorisation is regulated or prohibited in most jurisdictions and can interfere with safety-critical systems. Only use this software in a properly shielded enclosure or with the appropriate regulatory licences. The authors accept no liability for misuse.
 
@@ -57,7 +61,9 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | Feature | Description |
 |---|---|
 | **Interface language** | Defaults to Russian for a Russian system locale, otherwise English. Use the **EN/RU** button in the left sidebar to change it; the choice is saved. |
+| **Portable settings** | By default, settings are stored beside the executable and existing per-user settings are migrated on first launch. Switch to per-user settings in GPS Simulator → Settings. |
 | **Initial map view** | On first launch, the app requests an approximate location from `https://ipwho.is/` to center its maps. The service receives your IP address. Simulation coordinates are not changed. If the lookup fails, it retries at the next launch. |
+| **Offline maps** | Download a global overview and regional map detail for offline use. The app shows download progress and map freshness; platform builds bundle the global overview. |
 | **Multi-constellation** | Simultaneous GPS L1 C/A and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
 | **Dynamic simulation** | Simulate a moving receiver following a pre-recorded route at a configurable speed |
 | **Static simulation** | Hold a fixed geographic position; loop indefinitely for continuous testing |
@@ -75,6 +81,9 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | **UDP / TCP streaming** | Stream IQ samples over the network for GNU Radio or other tools |
 | **RINEX download** | Download broadcast ephemerides from configurable GPS RINEX 2 and multi-GNSS RINEX 3 sources |
 | **Advanced signal control** | Constellation selection, ionospheric model, elevation mask, PRN blocking, oscillator offset, leap seconds, fixed gain |
+| **PortaPack output** | Create Mayhem GPS Sim `.C8` IQ files with matching `.TXT` metadata |
+| **Automatic sample rate** | Select an appropriate sample rate automatically for GPS-only or GPS + Galileo, or set it manually for supported outputs |
+| **Live output status** | See the selected sink, destination or RF settings, sample rate, and cumulative output data while a simulation runs |
 
 ---
 
@@ -100,7 +109,7 @@ The HackRF driver must be accessible without administrator / root privileges:
 | Requirement | Notes |
 |---|---|
 | **Rust 1.88** | Installed automatically via `rustup` — the `rust-toolchain` file in the repo handles this |
-| **Internet connection** | Needed only when fetching a route from the public BRouter service; no API key required |
+| **Internet connection** | Needed for online routing, RINEX downloads, map downloads, and the optional first-run approximate-location lookup. Route generation through BRouter requires no API key. |
 
 ---
 
@@ -108,7 +117,7 @@ The HackRF driver must be accessible without administrator / root privileges:
 
 ### Pre-built binaries (recommended)
 
-Download the latest release for your platform from the [Releases page](https://github.com/okiedocus/gui_sdr_gps_sim/releases):
+Download the latest release for your platform from the [Releases page](https://github.com/micronyaol/gui_sdr_gps_sim/releases):
 
 | Platform | File |
 |---|---|
@@ -129,7 +138,7 @@ sudo apt-get install -y \
 ### Build from source
 
 ```bash
-git clone https://github.com/okiedocus/gui_sdr_gps_sim
+git clone https://github.com/micronyaol/gui_sdr_gps_sim
 cd gui_sdr_gps_sim
 cargo run --release
 ```
@@ -251,7 +260,7 @@ Holds a fixed geographic coordinate. Useful for testing that a device can get a 
 
 1. Select the RINEX navigation file.
 2. Enter **Latitude** and **Longitude** in decimal degrees and **Altitude** in metres above the WGS-84 ellipsoid.
-3. Optionally enable **Loop** and set a duration in seconds — the simulation restarts automatically when a pass ends, incrementing a loop counter.
+3. Optionally enable **Loop** and set a duration in seconds (default: **900 s**) — the simulation restarts automatically when a pass ends, incrementing a loop counter.
 4. Click **Start Loop**.
 
 ---
@@ -271,41 +280,41 @@ Move the simulated receiver position in real time while the simulation is runnin
 
 ### Simulator settings
 
-The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started. HackRF-specific controls appear only when HackRF is selected as the output sink.
+The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started. HackRF RF controls appear only when HackRF is selected; sample-rate controls are also available for PortaPack C8.
 
 #### SDR output
 
 | Setting | Description |
 |---|---|
 | **Output type** | Where to send the IQ samples — see [SDR output options](#sdr-output-options) below |
+| **Sample rate** | Applies to all outputs. **Auto** selects 3 MSPS for GPS-only or 5 MSPS with Galileo; manual rates range from 1.25 to 20 MSPS in 50 kHz steps. Below 2.046 MSPS, GPS L1 C/A aliases. HackRF and PortaPack share this control. |
 | **TX VGA Gain (dB)** | HackRF baseband TX gain, 0–47 dB. Defaults to 47 dB. Over the air a receiver typically needs most of that range; turn it down for a direct cable connection, where 47 dB will overdrive the receiver. |
-| **RF Amplifier** | Enables the HackRF built-in +14 dB RF pre-amplifier. Use only when needed — can overdrive a directly connected receiver. |
+| **RF Amplifier** | Enables the HackRF built-in +11 dB RF amplifier. Use only when needed and in a shielded setup — it can overdrive a directly connected receiver. |
 
 #### Signal timing
 
 | Setting | Description |
 |---|---|
-| **Start time** | `now` uses the current UTC clock. `YYYY/MM/DD,hh:mm:ss` sets a specific UTC time. Leave blank to use the first epoch in the RINEX file. |
+| **Start time** | Defaults to `now`, using the current UTC clock. `YYYY/MM/DD,hh:mm:ss` sets a specific UTC time. Clear the field to use the first epoch in the RINEX file. |
 | **Overwrite TOC/TOE** | Forces all ephemeris clock and orbit epochs to match the configured start time. Useful when using older RINEX files. |
 
 #### RF parameters
 
 | Setting | Description |
 |---|---|
-| **Sample rate (Hz)** | Baseband sampling frequency, 1 250 000–20 000 000 in 50 000 Hz steps. Default is 3 000 000 (3 MSPS). Rates below 2 046 000 Hz alias GPS L1 C/A. |
-| **Centre frequency (Hz)** | Carrier frequency transmitted by the HackRF. Default is GPS L1 C/A = 1 575 420 000 Hz. |
-| **Baseband filter (Hz)** | Override the automatic filter bandwidth selection. Leave blank for automatic. |
+| **Centre frequency (Hz)** | HackRF carrier frequency. Default is GPS L1 C/A = 1 575 420 000 Hz. |
+| **Baseband filter (Hz)** | HackRF filter bandwidth. Enabled to override the automatic selection; otherwise it is set automatically. |
 
 #### Constellations
 
 | Setting | Description |
 |---|---|
 | **GPS L1 C/A** | Always enabled. 1023-chip Gold code at 1.023 Mcps, up to 32 satellites (PRN 1–32). |
-| **Galileo E1-B** | Optional. E1-B/E1-C memory codes at 1.023 Mcps with the full CBOC(6,1,1/11) waveform and an I/NAV message (almanac, GST-UTC, GGTO, ionosphere), up to 36 satellites. Requires a RINEX 3 nav file with Galileo (`E`) records. |
+| **Galileo E1-B** | Optional. E1-B/E1-C memory codes (Galileo PRNs 1–36) at 1.023 Mcps with the CBOC(6,1,1/11) waveform and an I/NAV message (almanac, GST-UTC, GGTO, ionosphere). Requires a RINEX 3 nav file with Galileo (`E`) records. |
 
 Selecting or downloading a RINEX file automatically enables the optional constellations with ephemeris data in that file. You can change those selections afterwards; they are remembered until another file is selected.
 
-Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. Galileo defaults to 15 MSPS, which carries the full CBOC waveform; below 14.322 MSPS the BOC(6,1) component is dropped (a warning is logged). The HackRF limit is 20 MSPS. A tropospheric delay (Saastamoinen) can be toggled in Settings next to the ionospheric option.
+Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. Auto sample rate selects 3 MSPS for GPS-only or 5 MSPS with Galileo; select 15 MSPS manually to carry the full Galileo CBOC waveform. Below 14.322 MSPS the BOC(6,1) component is dropped (a warning is logged). HackRF supports up to 20 MSPS. A tropospheric delay (Saastamoinen) can be toggled in Settings next to the ionospheric option.
 
 #### Signal modelling
 
@@ -332,7 +341,7 @@ Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ
 |---|---|
 | **HackRF** (default) | Transmit via a connected HackRF One. Uses the TX VGA gain and amp settings above. |
 | **IQ File** | Write raw signed 8-bit interleaved IQ samples to a binary file (`[I0, Q0, I1, Q1, …]`). |
-| **PortaPack C8** | Write a `.C8` file for the Mayhem GPS Sim app and a matching `.TXT` file containing the GPS L1 centre frequency and selected sample rate. Uses the same Auto/manual sample-rate setting as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility. |
+| **PortaPack C8** | Write a `.C8` file for the Mayhem GPS Sim app and a matching `.TXT` file containing the GPS L1 centre frequency and selected sample rate. Uses the same Auto/manual sample-rate setting as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility. Copy both files into the SD card's `GPS/` folder. Galileo at 2.6 MSPS has a truncated spectrum; use GPS-only for full-band PortaPack playback. |
 | **UDP stream** | Stream IQ bytes to a UDP destination (e.g. `127.0.0.1:4567`). Packets are 32 768 bytes. |
 | **TCP server** | Open a TCP server on the specified port. The app waits for a client, then streams IQ bytes continuously. |
 | **Null** | Generate the signal but discard all output. Useful for benchmarking or testing without hardware. |
@@ -341,9 +350,6 @@ While a simulation is running, the left side of the bottom status bar shows the 
 
 > The UDP and TCP outputs work with the included [GNU Radio flow graphs](#gnu-radio-flow-graphs).
 >
-> Copy both PortaPack output files into the SD card's `GPS/` folder. Galileo at the recommended
-> 2.6 MHz rate has a truncated spectrum; use GPS-only for full-band PortaPack playback.
-
 ---
 
 ## Create Route
@@ -544,7 +550,7 @@ python gnuradio/gps_l1_analyzer.py
 | Parameter | Value |
 |---|---|
 | Encoding | Signed 8-bit integers (`i8`), interleaved `[I0, Q0, I1, Q1, …]` |
-| Sample rate | 3 000 000 sps |
+| Typical default sample rate | 3 000 000 sps for GPS-only; Auto selects 5 000 000 sps with Galileo |
 | Centre frequency | 1 575 420 000 Hz — GPS L1 C/A and Galileo E1 share this carrier |
 | UDP packet size | 32 768 bytes = 16 384 complex samples |
 | TCP | Continuous byte stream, no framing |
@@ -640,7 +646,7 @@ gui_sdr_gps_sim/
 
 ```bash
 # Clone
-git clone https://github.com/okiedocus/gui_sdr_gps_sim
+git clone https://github.com/micronyaol/gui_sdr_gps_sim
 cd gui_sdr_gps_sim
 
 # Run in debug mode

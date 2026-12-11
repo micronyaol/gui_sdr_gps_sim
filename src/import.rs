@@ -149,3 +149,79 @@ fn kml_coordinates(text: &str) -> Result<Vec<[f64; 2]>, String> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{load_route_file, parse_gpx, parse_kml};
+    use std::path::Path;
+
+    #[test]
+    fn gpx_prefers_track_points_and_preserves_order() {
+        let gpx = r#"
+            <gpx>
+                <wpt lat="1" lon="2"/>
+                <rte><rtept lat="3" lon="4"/></rte>
+                <trk><trkseg>
+                    <trkpt lat="5" lon="6"/>
+                    <trkpt lat="7" lon="8"/>
+                </trkseg></trk>
+            </gpx>
+        "#;
+
+        assert_eq!(
+            parse_gpx(gpx).expect("valid GPX"),
+            vec![[5.0, 6.0], [7.0, 8.0]]
+        );
+    }
+
+    #[test]
+    fn gpx_uses_route_points_when_tracks_are_absent() {
+        let gpx = r#"<gpx><wpt lat="1" lon="2"/><rte><rtept lat="3" lon="4"/></rte></gpx>"#;
+
+        assert_eq!(parse_gpx(gpx).expect("valid GPX"), vec![[3.0, 4.0]]);
+    }
+
+    #[test]
+    fn gpx_reports_documents_without_coordinates() {
+        assert!(parse_gpx("<gpx/>").is_err());
+    }
+
+    #[test]
+    fn kml_prefers_linestring_and_ignores_altitude() {
+        let kml = r#"
+            <kml><Document>
+                <Placemark><Point><coordinates>2,1,100</coordinates></Point></Placemark>
+                <Placemark><LineString><coordinates>
+                    4,3,200
+                    6,5,300
+                </coordinates></LineString></Placemark>
+            </Document></kml>
+        "#;
+
+        assert_eq!(
+            parse_kml(kml).expect("valid KML"),
+            vec![[3.0, 4.0], [5.0, 6.0]]
+        );
+    }
+
+    #[test]
+    fn kml_reports_invalid_longitude() {
+        let kml = "<kml><coordinates>east,1,0</coordinates></kml>";
+
+        assert!(parse_kml(kml).is_err());
+    }
+
+    #[test]
+    fn route_file_extension_is_case_insensitive() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("route.GPX");
+        std::fs::write(&path, r#"<gpx><trkpt lat="52" lon="4"/></gpx>"#).expect("write GPX");
+
+        assert_eq!(load_route_file(&path).expect("load GPX"), vec![[52.0, 4.0]]);
+    }
+
+    #[test]
+    fn route_file_rejects_unsupported_extensions() {
+        assert!(load_route_file(Path::new("route.csv")).is_err());
+    }
+}

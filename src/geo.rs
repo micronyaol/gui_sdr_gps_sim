@@ -53,3 +53,53 @@ pub fn write_transmit_points_to_csv(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{lla_to_ecef, parse_coords, write_transmit_points_to_csv};
+    use approx::assert_abs_diff_eq;
+
+    #[test]
+    fn parses_and_trims_comma_separated_coordinates() {
+        assert_eq!(
+            parse_coords(" 52.1, -1.2, 8 ").expect("valid coordinates"),
+            vec![52.1, -1.2, 8.0]
+        );
+    }
+
+    #[test]
+    fn rejects_a_non_numeric_coordinate() {
+        assert!(parse_coords("52.1, west").is_err());
+    }
+
+    #[test]
+    fn converts_equatorial_origin_to_ecef() {
+        let (x, y, z) = lla_to_ecef(0.0, 0.0, 0.0);
+        assert_abs_diff_eq!(x, 6_378_137.0, epsilon = 1e-6);
+        assert_abs_diff_eq!(y, 0.0, epsilon = 1e-6);
+        assert_abs_diff_eq!(z, 0.0, epsilon = 1e-6);
+    }
+
+    #[test]
+    fn csv_output_uses_tenth_second_steps_and_converts_lon_lat_order() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("points.csv");
+        let points = [[0.0, 0.0, 0.0], [0.0, 0.0, 10.0]];
+
+        write_transmit_points_to_csv(&points, &path).expect("CSV output");
+
+        let csv = std::fs::read_to_string(path).expect("read CSV");
+        assert_eq!(
+            csv,
+            "0.0,6378137.000000,0.000000,0.000000\n\
+             0.1,6378147.000000,0.000000,0.000000\n"
+        );
+    }
+
+    #[test]
+    fn csv_output_reports_file_creation_errors() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("missing").join("points.csv");
+        assert!(write_transmit_points_to_csv(&[], &path).is_err());
+    }
+}

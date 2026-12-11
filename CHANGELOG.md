@@ -10,6 +10,12 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+### Changed
+
+- The simulator start time now defaults to the current UTC time; clearing the
+  field still uses the first epoch in the RINEX file.
+- Static simulation loops now default to 900 seconds per pass.
+
 ## [1.2.5+59] — 2026-12-11
 
 ### Added

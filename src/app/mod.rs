@@ -282,7 +282,7 @@ pub struct MyApp {
     pub sim_sample_rate_auto: bool,
 
     /// Scenario start time entered by the user.
-    /// Empty string means "use ephemeris start"; "now" means current UTC time.
+    /// Defaults to "now"; an empty string means "use ephemeris start".
     pub sim_start_time: String,
 
     /// Whether to overwrite TOC/TOE in the ephemeris to the scenario start time.
@@ -616,7 +616,7 @@ impl Default for MyApp {
             sim_sample_rate_auto: true,
             theme_preference: egui::ThemePreference::default(),
             language: Language::default(),
-            sim_start_time: String::new(),
+            sim_start_time: "now".to_owned(),
             sim_time_override: false,
             sim_ionospheric_disable: false,
             sim_tropospheric_delay: false,
@@ -647,7 +647,7 @@ impl Default for MyApp {
             sim_static_lat: String::new(),
             sim_static_lon: String::new(),
             sim_static_alt: "10.0".to_owned(),
-            sim_static_loop_duration: 300.0,
+            sim_static_loop_duration: 900.0,
             sim_static_state: std::sync::Arc::new(std::sync::Mutex::new(
                 crate::simulator::SimState::default(),
             )),
@@ -1168,7 +1168,8 @@ mod tests {
         assert_eq!(restored.sim_static_alt, "10.0");
         assert_eq!(restored.sim_interactive_alt, "10.0");
         assert_eq!(restored.sim_frequency, crate::simulator::GPS_SAMPLE_RATE_HZ);
-        assert!(restored.sim_start_time.is_empty());
+        assert_eq!(restored.sim_start_time, "now");
+        assert_eq!(restored.sim_static_loop_duration, 900.0);
         Ok(())
     }
 

@@ -318,14 +318,14 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 ui.label(tr(ui, "Start time:", "Время начала:"))
                     .on_hover_text(tr(ui,
-                        "Scenario start time. Format: YYYY/MM/DD,hh:mm:ss  \
+                        "Scenario start time (defaults to now). Format: YYYY/MM/DD,hh:mm:ss  \
                          or \"now\" for current UTC, or leave empty for ephemeris start.",
-                        "Время начала сценария: YYYY/MM/DD,hh:mm:ss, «now» (текущее UTC) \
-                         или пустое поле (время начала эфемерид).",
+                        "Время начала сценария (по умолчанию сейчас): YYYY/MM/DD,hh:mm:ss, \
+                         «now» (текущее UTC) или пустое поле (время начала эфемерид).",
                     ));
                 ui.text_edit_singleline(&mut app.sim_start_time).on_hover_text(tr(ui,
-                    "YYYY/MM/DD,hh:mm:ss  ·  \"now\"  ·  leave empty for ephemeris start",
-                    "YYYY/MM/DD,hh:mm:ss  ·  «now»  ·  пустое поле: время начала эфемерид",
+                    "Default: now · YYYY/MM/DD,hh:mm:ss  ·  leave empty for ephemeris start",
+                    "По умолчанию: сейчас · YYYY/MM/DD,hh:mm:ss · пустое поле: время эфемерид",
                 ));
                 if ui
                     .small_button(tr(ui, "Now", "Сейчас"))

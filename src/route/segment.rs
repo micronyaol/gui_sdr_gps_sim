@@ -97,3 +97,47 @@ pub fn segmentize(lon: &[f64], lat: &[f64], ele: &[f64], segment_velocity: f64) 
 
     segments
 }
+
+#[cfg(test)]
+mod tests {
+    use super::segmentize;
+
+    #[test]
+    fn fewer_than_two_points_produces_no_segments() {
+        assert!(segmentize(&[4.0], &[52.0], &[10.0], 36.0).is_empty());
+    }
+
+    #[test]
+    fn transmit_point_spacing_carries_across_short_segments() {
+        let lon = [0.0, 0.0000045, 0.000009];
+        let lat = [0.0, 0.0, 0.0];
+        let ele = [0.0, 10.0, 20.0];
+
+        let segments = segmentize(&lon, &lat, &ele, 36.0);
+
+        assert_eq!(segments.len(), 2);
+        assert!(
+            segments
+                .first()
+                .expect("first segment")
+                .transmit_points
+                .is_empty()
+        );
+        let second = segments.get(1).expect("second segment");
+        assert_eq!(second.transmit_points.len(), 1);
+        let point = second.transmit_points.first().expect("transmit point");
+        assert_eq!(point.get(2).expect("elevation"), &15.0);
+    }
+
+    #[test]
+    fn segment_metadata_reports_velocity_in_metres_per_second() {
+        let segments = segmentize(&[0.0, 0.001], &[0.0, 0.0], &[10.0, 20.0], 36.0);
+
+        assert_eq!(segments.len(), 1);
+        let segment = segments.first().expect("one segment");
+        assert_eq!(segment.velocity, 10.0);
+        assert_eq!(segment.transmit_point_distance, 1.0);
+        assert_eq!(segment.start_elevation, 10.0);
+        assert_eq!(segment.end_elevation, 20.0);
+    }
+}
