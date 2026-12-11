@@ -5,52 +5,149 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+Version headings follow Cargo versions recorded in the repository. The `+N`
+suffix is build metadata, not a separate feature release.
+
 ## [Unreleased]
 
-### Removed
-
-- **Top menu bar** (File, RINEX, theme toggle). RINEX controls live in the
-  Settings tab; the theme toggle and Quit are gone.
-- **ORS API key dialog** and the saved key. The ORS key is now read from the
-  `ORS_API_KEY` environment variable. A key saved by an earlier version stays in
-  eframe storage but is no longer used.
-- **BeiDou B1C support.** The B1C signal generator, the BeiDou RINEX (`C`)
-  records, the `use_beidou` builder option and the "BeiDou B1C" checkbox are
-  gone; the saved `sim_use_beidou` setting is ignored. GPS L1 C/A and Galileo E1
-  are unchanged.
+## [1.2.5+59] — 2026-12-11
 
 ### Added
 
-- **RINEX Navigation Data group in the Settings tab** (GPS L1 C/A Simulator),
-  with format choice, file selection, download and status.
-- **RINEX 3 multi-GNSS download from BKG** (`igs.bkg.bund.de`, HTTPS, no
-  registration). The final `BRDC00IGS_R` file is tried first, then the
-  real-time `BRDC00WRD_S` / `BRDC00WRD_R` merges (the only ones published for
-  the current day), then up to 7 earlier days. The GPS RINEX 2 download stays
-  on CDDIS.
-- **Full Galileo E1 CBOC(6,1,1/11)** waveform with precomputed lookup tables;
-  Galileo defaults to 15 MSPS (BOC(6,1) is dropped with a warning below
-  14.322 MSPS).
-- **GGTO, GST-UTC and ionosphere** parsed from the RINEX 3 header and applied to
-  the Galileo range; I/NAV now carries word types 0–10 (almanac, GST-UTC, GGTO)
-  on the ICD page schedule.
-- **Tropospheric delay option** (`tropospheric_delay(bool)`, Settings checkbox,
-  default on).
-
-### Fixed
-
-- RINEX 3.05 files lost most GPS ephemerides: GLONASS records are five lines, not four, so the skip count for unsupported constellations lost sync. Foreign records are now skipped by their indented continuation lines.
-- IQ generation is split across threads per 100 ms step. A GPS + Galileo scene at 5 MSPS generated slower than real time, so the HackRF underran and the phone saw about 12 dB less signal than the same IQ sent with `hackrf_transfer`. The output is unchanged.
+- **PortaPack C8 output** for Mayhem GPS Sim: writes interleaved 8-bit IQ and a
+  matching `.TXT` metadata file with GPS L1 frequency and sample rate.
+- **Live output details** in the status bar, including sink, destination or RF
+  settings, sample rate and cumulative output data.
 
 ### Changed
 
-- The troposphere model is now Saastamoinen (previously Hopfield); the sc8
-  quantiser saturates instead of wrapping.
-- **Galileo E1 is now generated to the Open Service ICD.** Replaces the
-  placeholder LFSR codes, 4.092 Mcps chip rate and GPS-LNAV message with the real
-  E1-B / E1-C memory codes (1.023 Mcps), the CS25 secondary code, BOC(1,1)
-  sub-carrier modulation and an I/NAV message (word types 0–5, CRC-24Q, rate-1/2
-  FEC, interleaving, sync pattern). Not yet verified against a real receiver.
+- PortaPack C8 uses the same Auto/manual sample-rate setting as HackRF; 2.6 MSPS
+  remains available for PortaPack compatibility.
+- HackRF-specific settings appear only when HackRF is selected. The status bar
+  no longer shows a fallback message when there is nothing to report.
+
+## [1.2.3+53] — 2026-12-11
+
+### Added
+
+- **Offline maps** with a cached global overview and regional detail, download
+  progress, and map freshness/update status. Platform builds bundle the global
+  overview; regional tiles remain local to the downloaded area.
+
+### Changed
+
+- Map views share one tile cache while retaining separate pan and zoom state.
+- The map palette has clearer land, water, road and boundary contrast with
+  sparse place labels. Large route overlays are simplified and batched to keep
+  map interaction responsive.
+
+### Fixed
+
+- Maps show the bundled world view while first-run location lookup is pending,
+  avoiding blank cached tiles when starting offline or when lookup fails.
+
+## [1.2.2+31] — 2026-12-11
+
+### Added
+
+- **Portable settings** stored beside the executable, with migration from
+  existing per-user settings and an option to switch back.
+- First-run defaults for the initial page and map view; an approximate
+  IP-based location may center the map without changing simulation coordinates.
+
+## [1.2.1+20] — 2026-12-11
+
+### Added
+
+- **Configurable RINEX download sources and priorities** for GPS RINEX 2 and
+  multi-GNSS RINEX 3. Downloads try the selected sources for today and up to
+  seven earlier UTC days, and show source and freshness status.
+- RINEX 2 sources include CDDIS, UCSD SOPAC and BKG stations; RINEX 3 sources
+  include BKG, CDDIS, IBGE and the BKG ABPO station. BKG's current-day merged
+  data can come from real-time `BRDC00WRD_*` files before the final
+  `BRDC00IGS_R` file is published.
+
+## [1.1.8+14] — 2026-12-10
+
+### Fixed
+
+- The initial window is clamped to the available screen size.
+
+## [1.1.7+13] — 2026-12-10
+
+### Added
+
+- An IQ output file picker and manual selection of a destination path.
+
+### Changed
+
+- Route terminology was simplified in the interface and documentation.
+- Data folders were renamed to `route/`, `waypoint/` and `rinex/`.
+
+## [1.1.6+12] — 2026-12-10
+
+### Added
+
+- **English and Russian interface**, with a saved language selector and a
+  locale-based first-run default.
+- Cross-platform versioned development and release build scripts.
+
+### Changed
+
+- Route generation now uses the public online BRouter service instead of
+  OpenRouteService. Walking, cycling and car profiles are supported without an
+  account or API key.
+
+## [1.1.4+10] — 2026-12-10
+
+### Changed
+
+- Updated the application icon and removed unused artwork.
+
+## [1.1.3+8] — 2026-12-10
+
+### Added
+
+- A shared **RINEX Navigation Data** group in simulator Settings for choosing a
+  format, selecting a file and downloading GPS RINEX 2 or multi-GNSS RINEX 3.
+- RINEX downloads fall back to earlier days (up to seven); GPS uses CDDIS FTPS
+  with HTTPS fallback, while multi-GNSS tries BKG and then CDDIS.
+- Automatic constellation selection based on the selected navigation file and
+  persisted simulator settings, locations, sample rate, start time and map
+  views, including the last page and simulator tab.
+- Global Start and Stop controls in the simulator header, shared across modes.
+- A compact icon navigation rail and resizable map/control layouts.
+- Map zoom by wheel or controls, selected-position and interactive steering
+  markers, and a keyless dark OpenFreeMap basemap alongside the light OSM map.
+- A Windows VS Code release-build task and manual sample rates down to
+  1.25 MSPS in 50 kHz steps; rates below GPS Nyquist can alias the signal.
+- **Full Galileo E1 CBOC(6,1,1/11)** waveform generation, with 15 MSPS preferred
+  for the full waveform; lower rates drop the BOC(6,1) component with a warning.
+- GGTO, GST-UTC and ionosphere handling from RINEX 3, Galileo I/NAV word types
+  0–10, and an option to enable or disable tropospheric delay.
+
+### Removed
+
+- The Home page.
+- BeiDou B1C generation and RINEX support.
+- The top menu bar and ORS key dialog. RINEX controls moved to Settings, and an
+  ORS key was read from `ORS_API_KEY` instead of being entered in the app.
+
+### Fixed
+
+- RINEX 3.05 parsing now skips unsupported constellation records correctly,
+  preserving GPS ephemerides after five-line GLONASS records.
+- Mixed-constellation navigation files preserve ephemerides when records share
+  an epoch.
+- GPS + Galileo IQ generation keeps pace at 5 MSPS, preventing HackRF underruns.
+- Map attribution remains visible in resizable, scrolled layouts; long selected
+  RINEX paths no longer stretch the selection label.
+
+### Changed
+
+- The troposphere model is now Saastamoinen (previously Hopfield); 8-bit output
+  saturates instead of wrapping.
+- The GPS simulator UI uses a shared RINEX selection across its modes.
 
 ## [0.2.1] — 2026-09-03
 
@@ -152,12 +249,35 @@ Measured on a 75 s static capture, before → after: position scatter
   what a receiver needs over the air. Existing installations keep their saved
   value; change it once in *Settings*.
 
+## [0.1.1] — 2026-06-01
+
+### Added
+
+- Simultaneous GPS L1 C/A, BeiDou B1C and Galileo E1 signal generation.
+- GNU Radio tools for generating, plotting, acquiring and analyzing GPS IQ
+  captures.
+
+### Changed
+
+- Improved signal generation and HackRF transmission behavior to help receivers
+  acquire and track the simulated signal.
+
 ## [0.1.0] — 2026-03-21
 
-First public release. Multi-constellation signal generation (GPS L1 C/A,
-BeiDou B1C, Galileo E1-B), route creation via OpenRouteService, GeoJSON import
-or map drawing, waypoint management, and HackRF / file / UDP / TCP output.
+First public release. GPS L1 C/A simulation, route creation via
+OpenRouteService, GeoJSON/GPX/KML import or map drawing, waypoint management,
+and HackRF / file / UDP / TCP output.
 
-[0.2.1]: https://github.com/okiedocus/gui_sdr_gps_sim/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/okiedocus/gui_sdr_gps_sim/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/okiedocus/gui_sdr_gps_sim/releases/tag/v0.1.0
+[1.2.5+59]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/3cb819a...f9ef138
+[1.2.3+53]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/f5af8c1...3cb819a
+[1.2.2+31]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/0437acf...f5af8c1
+[1.2.1+20]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/72eade2...0437acf
+[1.1.8+14]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/08b65b6...72eade2
+[1.1.7+13]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/089ca98...08b65b6
+[1.1.6+12]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/7cfaaa1...089ca98
+[1.1.4+10]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/400260c...7cfaaa1
+[1.1.3+8]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/v0.2.1...400260c
+[0.2.1]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/v0.1.0...v0.2.0
+[0.1.1]: https://github.com/micronyaol/gui_sdr_gps_sim/compare/v0.1.0...cd1a9b5
+[0.1.0]: https://github.com/micronyaol/gui_sdr_gps_sim/releases/tag/v0.1.0
