@@ -74,6 +74,242 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     });
     ui.add_space(8.0);
 
+    // ── Output Sink ───────────────────────────────────────────────────────────
+    ui.add_enabled_ui(!either_running, |ui| {
+        group_full_width(ui, |ui| {
+            section_title(ui, ("Output Sink", "Вывод сигнала"));
+
+            ui.horizontal(|ui| {
+                ui.selectable_value(
+                    &mut app.sim_output_type,
+                    crate::simulator::SimOutputType::HackRf,
+                    "HackRF",
+                )
+                .on_hover_text(tr(
+                    ui,
+                    "Transmit via HackRF One USB device.",
+                    "Передавать сигнал через HackRF One по USB.",
+                ));
+                ui.selectable_value(
+                    &mut app.sim_output_type,
+                    crate::simulator::SimOutputType::IqFile,
+                    tr(ui, "IQ File", "Файл IQ"),
+                )
+                .on_hover_text(tr(
+                    ui,
+                    "Write raw 8-bit IQ samples to a file.",
+                    "Записывать необработанные 8-битные отсчёты IQ в файл.",
+                ));
+                ui.selectable_value(
+                    &mut app.sim_output_type,
+                    crate::simulator::SimOutputType::PortaPackC8,
+                    "PortaPack C8",
+                )
+                .on_hover_text(tr(
+                    ui,
+                    "Write a PortaPack GPS Sim C8 file with its required TXT metadata.",
+                    "Создать файл C8 для GPS Sim на PortaPack и обязательный файл метаданных TXT.",
+                ));
+                ui.selectable_value(
+                    &mut app.sim_output_type,
+                    crate::simulator::SimOutputType::Udp,
+                    "UDP",
+                )
+                .on_hover_text(tr(
+                    ui,
+                    "Stream IQ samples over UDP.",
+                    "Отправлять отсчёты IQ по UDP.",
+                ));
+                ui.selectable_value(
+                    &mut app.sim_output_type,
+                    crate::simulator::SimOutputType::Tcp,
+                    tr(ui, "TCP Server", "Сервер TCP"),
+                )
+                .on_hover_text(tr(
+                    ui,
+                    "Stream IQ samples over TCP (waits for one client connection).",
+                    "Отправлять отсчёты IQ по TCP после подключения одного клиента.",
+                ));
+                ui.selectable_value(
+                    &mut app.sim_output_type,
+                    crate::simulator::SimOutputType::Null,
+                    tr(ui, "Null", "Без вывода"),
+                )
+                .on_hover_text(tr(
+                    ui,
+                    "Discard output — useful for testing.",
+                    "Не выводить сигнал. Полезно для тестирования.",
+                ));
+            });
+
+            match app.sim_output_type {
+                crate::simulator::SimOutputType::IqFile => {
+                    ui.horizontal(|ui| {
+                        ui.label(tr(ui, "File path:", "Путь к файлу:"));
+                        ui.text_edit_singleline(&mut app.sim_iq_file_path);
+                        if ui
+                            .add_enabled(
+                                app.sim_iq_dialog.is_none(),
+                                egui::Button::new(tr(ui, "Select file…", "Выбрать файл…")),
+                            )
+                            .clicked()
+                        {
+                            let path = std::path::Path::new(&app.sim_iq_file_path);
+                            let start_dir = path
+                                .parent()
+                                .filter(|dir| !dir.as_os_str().is_empty())
+                                .map(std::path::Path::to_path_buf);
+                            let file_name = path
+                                .file_name()
+                                .map_or_else(String::new, |name| name.to_string_lossy().into());
+                            app.sim_iq_dialog = Some(crate::simulator::save_file_dialog(
+                                tr(ui, "Select IQ output file", "Выберите файл вывода IQ"),
+                                &[("IQ files", &["iq"])],
+                                start_dir,
+                                file_name,
+                            ));
+                        }
+                    });
+                }
+                crate::simulator::SimOutputType::PortaPackC8 => {
+                    ui.horizontal(|ui| {
+                        ui.label(tr(ui, "C8 file path:", "Путь к файлу C8:"));
+                        ui.text_edit_singleline(&mut app.sim_portapack_c8_path);
+                        if ui
+                            .add_enabled(
+                                app.sim_portapack_c8_dialog.is_none(),
+                                egui::Button::new(tr(ui, "Select file…", "Выбрать файл…")),
+                            )
+                            .clicked()
+                        {
+                            let path = std::path::Path::new(&app.sim_portapack_c8_path);
+                            let start_dir = path
+                                .parent()
+                                .filter(|dir| !dir.as_os_str().is_empty())
+                                .map(std::path::Path::to_path_buf);
+                            let file_name = path
+                                .file_name()
+                                .map_or_else(String::new, |name| name.to_string_lossy().into());
+                            app.sim_portapack_c8_dialog =
+                                Some(crate::simulator::save_file_dialog(
+                                    tr(
+                                        ui,
+                                        "Select PortaPack C8 output file",
+                                        "Выберите файл вывода C8",
+                                    ),
+                                    &[("PortaPack C8 files", &["c8"])],
+                                    start_dir,
+                                    file_name,
+                                ));
+                        }
+                    });
+                    show_sample_rate_controls(app, ui);
+                    ui.label(egui::RichText::new(tr(
+                        ui,
+                        "A matching .TXT file is created automatically. Auto uses the same rate as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility.",
+                        "Файл .TXT с тем же именем создаётся автоматически. Авто использует ту же частоту, что и HackRF; для совместимости с PortaPack вручную выберите 2,6 МГц.",
+                    )).small().weak());
+                }
+                crate::simulator::SimOutputType::Udp => {
+                    ui.horizontal(|ui| {
+                        ui.label(tr(
+                            ui,
+                            "Destination (host:port):",
+                            "Назначение (хост:порт):",
+                        ));
+                        ui.text_edit_singleline(&mut app.sim_udp_addr)
+                            .on_hover_text(tr(
+                                ui,
+                                "e.g. 127.0.0.1:4567",
+                                "Например, 127.0.0.1:4567",
+                            ));
+                    });
+                }
+                crate::simulator::SimOutputType::Tcp => {
+                    ui.horizontal(|ui| {
+                        ui.label(tr(ui, "Listen port:", "Порт прослушивания:"));
+                        ui.add(
+                            egui::DragValue::new(&mut app.sim_tcp_port).range(1024_u16..=65535_u16),
+                        );
+                    });
+                }
+                _ => {}
+            }
+        });
+    });
+
+    if app.sim_output_type == crate::simulator::SimOutputType::HackRf {
+        ui.add_space(8.0);
+
+        // ── HackRF settings ───────────────────────────────────────────────────
+        ui.add_enabled_ui(!either_running, |ui| {
+            group_full_width(ui, |ui| {
+                section_title(ui, ("HackRF Settings", "Настройки HackRF"));
+
+                ui.horizontal(|ui| {
+                    ui.label(tr(ui, "TX VGA Gain:", "Усиление TX VGA:")).on_hover_text(tr(ui,
+                    "Transmit Variable Gain Amplifier level (0–47 dB). \
+                         Higher values increase the transmitted signal power.",
+                    "Усиление регулируемого усилителя передатчика (0–47 дБ). \
+                     Чем выше значение, тем больше мощность сигнала.",
+                ));
+                ui.add(egui::Slider::new(&mut app.sim_txvga_gain, 0..=47).suffix(tr(ui, " dB", " дБ")))
+                    .on_hover_text(tr(ui,
+                        "HackRF TX VGA gain in dB (0–47). \
+                         Increase carefully; strong signals can interfere with nearby receivers.",
+                        "Усиление TX VGA HackRF в дБ (0–47). Повышайте осторожно: \
+                         сильный сигнал может мешать ближайшим приёмникам.",
+                    ));
+                });
+                show_sample_rate_controls(app, ui);
+                ui.horizontal(|ui| {
+                    ui.label(tr(ui, "Centre frequency:", "Центральная частота:"));
+                    ui.add(
+                        egui::DragValue::new(&mut app.sim_center_freq)
+                            .range(1_u64..=6_000_000_000_u64)
+                            .speed(100_000.0)
+                            .suffix(tr(ui, " Hz", " Гц")),
+                    )
+                    .on_hover_text(tr(ui,
+                        "RF centre frequency transmitted by the HackRF. \
+                         Default: 1 575 420 000 Hz (GPS L1 C/A).",
+                        "Центральная частота передачи HackRF. По умолчанию: 1 575 420 000 Гц (GPS L1 C/A).",
+                    ));
+                    if ui
+                        .small_button("L1")
+                        .on_hover_text(tr(ui, "Reset to the GPS L1 C/A centre frequency (1 575 420 000 Hz).",
+                            "Восстановить центральную частоту GPS L1 C/A (1 575 420 000 Гц)."))
+                        .clicked()
+                    {
+                        app.sim_center_freq = crate::simulator::GPS_L1_HZ;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut app.sim_baseband_filter_enable, tr(ui, "Baseband filter:", "Фильтр основной полосы:"))
+                        .on_hover_text(tr(ui,
+                            "Override the baseband filter bandwidth. \
+                             When unchecked, set_sample_rate_auto sets this automatically.",
+                            "Задать полосу пропускания фильтра вручную. Если флажок снят, она выбирается автоматически.",
+                        ));
+                    ui.add_enabled(
+                        app.sim_baseband_filter_enable,
+                        egui::DragValue::new(&mut app.sim_baseband_filter)
+                            .range(1_750_000_u32..=28_000_000_u32)
+                            .speed(250_000.0)
+                            .suffix(tr(ui, " Hz", " Гц")),
+                    );
+                });
+                ui.checkbox(&mut app.sim_amp_enable, tr(ui, "Enable RF Amplifier", "Включить ВЧ-усилитель"))
+                    .on_hover_text(tr(ui,
+                    "Enable the HackRF on-board RF amplifier (+11 dB). \
+                     Use only when the antenna is connected and in a shielded enclosure.",
+                    "Включить встроенный ВЧ-усилитель HackRF (+11 дБ). \
+                     Используйте только с подключённой антенной внутри экранированного корпуса.",
+                ));
+            });
+        });
+    }
+
     // ── Simulation settings ───────────────────────────────────────────────────
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
@@ -257,218 +493,6 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 
     ui.add_space(8.0);
 
-    // ── Output Sink ───────────────────────────────────────────────────────────
-    ui.add_enabled_ui(!either_running, |ui| {
-        group_full_width(ui, |ui| {
-            section_title(ui, ("Output Sink", "Вывод сигнала"));
-
-            ui.horizontal(|ui| {
-                ui.selectable_value(
-                    &mut app.sim_output_type,
-                    crate::simulator::SimOutputType::HackRf,
-                    "HackRF",
-                )
-                .on_hover_text(tr(
-                    ui,
-                    "Transmit via HackRF One USB device.",
-                    "Передавать сигнал через HackRF One по USB.",
-                ));
-                ui.selectable_value(
-                    &mut app.sim_output_type,
-                    crate::simulator::SimOutputType::IqFile,
-                    tr(ui, "IQ File", "Файл IQ"),
-                )
-                .on_hover_text(tr(
-                    ui,
-                    "Write raw 8-bit IQ samples to a file.",
-                    "Записывать необработанные 8-битные отсчёты IQ в файл.",
-                ));
-                ui.selectable_value(
-                    &mut app.sim_output_type,
-                    crate::simulator::SimOutputType::Udp,
-                    "UDP",
-                )
-                .on_hover_text(tr(
-                    ui,
-                    "Stream IQ samples over UDP.",
-                    "Отправлять отсчёты IQ по UDP.",
-                ));
-                ui.selectable_value(
-                    &mut app.sim_output_type,
-                    crate::simulator::SimOutputType::Tcp,
-                    tr(ui, "TCP Server", "Сервер TCP"),
-                )
-                .on_hover_text(tr(
-                    ui,
-                    "Stream IQ samples over TCP (waits for one client connection).",
-                    "Отправлять отсчёты IQ по TCP после подключения одного клиента.",
-                ));
-                ui.selectable_value(
-                    &mut app.sim_output_type,
-                    crate::simulator::SimOutputType::Null,
-                    tr(ui, "Null", "Без вывода"),
-                )
-                .on_hover_text(tr(
-                    ui,
-                    "Discard output — useful for testing.",
-                    "Не выводить сигнал. Полезно для тестирования.",
-                ));
-            });
-
-            match app.sim_output_type {
-                crate::simulator::SimOutputType::IqFile => {
-                    ui.horizontal(|ui| {
-                        ui.label(tr(ui, "File path:", "Путь к файлу:"));
-                        ui.text_edit_singleline(&mut app.sim_iq_file_path);
-                        if ui
-                            .add_enabled(
-                                app.sim_iq_dialog.is_none(),
-                                egui::Button::new(tr(ui, "Select file…", "Выбрать файл…")),
-                            )
-                            .clicked()
-                        {
-                            let path = std::path::Path::new(&app.sim_iq_file_path);
-                            let start_dir = path
-                                .parent()
-                                .filter(|dir| !dir.as_os_str().is_empty())
-                                .map(std::path::Path::to_path_buf);
-                            let file_name = path
-                                .file_name()
-                                .map_or_else(String::new, |name| name.to_string_lossy().into());
-                            app.sim_iq_dialog = Some(crate::simulator::save_file_dialog(
-                                tr(ui, "Select IQ output file", "Выберите файл вывода IQ"),
-                                &[("IQ files", &["iq"])],
-                                start_dir,
-                                file_name,
-                            ));
-                        }
-                    });
-                }
-                crate::simulator::SimOutputType::Udp => {
-                    ui.horizontal(|ui| {
-                        ui.label(tr(
-                            ui,
-                            "Destination (host:port):",
-                            "Назначение (хост:порт):",
-                        ));
-                        ui.text_edit_singleline(&mut app.sim_udp_addr)
-                            .on_hover_text(tr(
-                                ui,
-                                "e.g. 127.0.0.1:4567",
-                                "Например, 127.0.0.1:4567",
-                            ));
-                    });
-                }
-                crate::simulator::SimOutputType::Tcp => {
-                    ui.horizontal(|ui| {
-                        ui.label(tr(ui, "Listen port:", "Порт прослушивания:"));
-                        ui.add(
-                            egui::DragValue::new(&mut app.sim_tcp_port).range(1024_u16..=65535_u16),
-                        );
-                    });
-                }
-                _ => {}
-            }
-        });
-    });
-
-    ui.add_space(8.0);
-
-    // ── HackRF settings ───────────────────────────────────────────────────────
-    ui.add_enabled_ui(!either_running, |ui| {
-        group_full_width(ui, |ui| {
-            section_title(ui, ("HackRF Settings", "Настройки HackRF"));
-
-            ui.horizontal(|ui| {
-                ui.label(tr(ui, "TX VGA Gain:", "Усиление TX VGA:")).on_hover_text(tr(ui,
-                    "Transmit Variable Gain Amplifier level (0–47 dB). \
-                         Higher values increase the transmitted signal power.",
-                    "Усиление регулируемого усилителя передатчика (0–47 дБ). \
-                     Чем выше значение, тем больше мощность сигнала.",
-                ));
-                ui.add(egui::Slider::new(&mut app.sim_txvga_gain, 0..=47).suffix(tr(ui, " dB", " дБ")))
-                    .on_hover_text(tr(ui,
-                        "HackRF TX VGA gain in dB (0–47). \
-                         Increase carefully; strong signals can interfere with nearby receivers.",
-                        "Усиление TX VGA HackRF в дБ (0–47). Повышайте осторожно: \
-                         сильный сигнал может мешать ближайшим приёмникам.",
-                    ));
-            });
-            ui.horizontal(|ui| {
-                ui.label(tr(ui, "Sample Rate:", "Частота дискретизации:")).on_hover_text(tr(ui,
-                    "Baseband IQ sample rate for all outputs. Auto uses 3 MHz for GPS only \
-                     and 5 MHz when Galileo is enabled. Below 2.046 MHz, \
-                     GPS L1 C/A aliases and receiver performance may degrade.",
-                    "Частота дискретизации IQ для всех выходов. Автовыбор: 3 МГц для GPS и \
-                     5 МГц при включённой Galileo. Ниже 2,046 МГц спектр GPS L1 C/A искажается, \
-                     что может ухудшить работу приёмника.",
-                ));
-                ui.checkbox(&mut app.sim_sample_rate_auto, tr(ui, "Auto", "Авто"))
-                    .on_hover_text(tr(ui, "Choose the sample rate from the enabled constellations.",
-                        "Выбирать частоту по включённым спутниковым системам."));
-                if app.sim_sample_rate_auto {
-                    ui.label(tr_format!(ui,
-                        "{:.2} MHz",
-                        "{:.2} МГц",
-                        app.effective_sample_rate() as f64 / 1e6
-                    ));
-                } else {
-                    ui.add(
-                        egui::Slider::new(&mut app.sim_frequency, 1_250_000..=20_000_000)
-                            .suffix(tr(ui, " Hz", " Гц"))
-                            .step_by(50_000.0),
-                    )
-                    .on_hover_text(tr(ui, "Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).",
-                        "Частота дискретизации в Гц (1,25–20 МГц, шаг 50 кГц)."));
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(tr(ui, "Centre frequency:", "Центральная частота:"));
-                ui.add(
-                    egui::DragValue::new(&mut app.sim_center_freq)
-                        .range(1_u64..=6_000_000_000_u64)
-                        .speed(100_000.0)
-                        .suffix(tr(ui, " Hz", " Гц")),
-                )
-                .on_hover_text(tr(ui,
-                    "RF centre frequency transmitted by the HackRF. \
-                     Default: 1 575 420 000 Hz (GPS L1 C/A).",
-                    "Центральная частота передачи HackRF. По умолчанию: 1 575 420 000 Гц (GPS L1 C/A).",
-                ));
-                if ui
-                    .small_button("L1")
-                    .on_hover_text(tr(ui, "Reset to the GPS L1 C/A centre frequency (1 575 420 000 Hz).",
-                        "Восстановить центральную частоту GPS L1 C/A (1 575 420 000 Гц)."))
-                    .clicked()
-                {
-                    app.sim_center_freq = crate::simulator::GPS_L1_HZ;
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut app.sim_baseband_filter_enable, tr(ui, "Baseband filter:", "Фильтр основной полосы:"))
-                    .on_hover_text(tr(ui,
-                        "Override the baseband filter bandwidth. \
-                         When unchecked, set_sample_rate_auto sets this automatically.",
-                        "Задать полосу пропускания фильтра вручную. Если флажок снят, она выбирается автоматически.",
-                    ));
-                ui.add_enabled(
-                    app.sim_baseband_filter_enable,
-                    egui::DragValue::new(&mut app.sim_baseband_filter)
-                        .range(1_750_000_u32..=28_000_000_u32)
-                        .speed(250_000.0)
-                        .suffix(tr(ui, " Hz", " Гц")),
-                );
-            });
-            ui.checkbox(&mut app.sim_amp_enable, tr(ui, "Enable RF Amplifier", "Включить ВЧ-усилитель"))
-                .on_hover_text(tr(ui,
-                    "Enable the HackRF on-board RF amplifier (+11 dB). \
-                     Use only when the antenna is connected and in a shielded enclosure.",
-                    "Включить встроенный ВЧ-усилитель HackRF (+11 дБ). \
-                     Используйте только с подключённой антенной внутри экранированного корпуса.",
-                ));
-        });
-    });
-
     if either_running {
         ui.add_space(4.0);
         ui.label(
@@ -562,6 +586,42 @@ fn show_offline_map_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         if let Some(time) = downloaded {
             let time: chrono::DateTime<chrono::Local> = time.into();
             ui.weak(time.format("%Y-%m-%d").to_string());
+        }
+    });
+}
+
+fn show_sample_rate_controls(app: &mut MyApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.label(tr(ui, "Sample Rate:", "Частота дискретизации:"))
+            .on_hover_text(tr(
+                ui,
+                "Baseband IQ sample rate for all outputs. Auto uses 3 MHz for GPS only and 5 MHz when Galileo is enabled. Below 2.046 MHz, GPS L1 C/A aliases and receiver performance may degrade.",
+                "Частота дискретизации IQ для всех выходов. Автовыбор: 3 МГц для GPS и 5 МГц при включённой Galileo. Ниже 2,046 МГц спектр GPS L1 C/A искажается, что может ухудшить работу приёмника.",
+            ));
+        ui.checkbox(&mut app.sim_sample_rate_auto, tr(ui, "Auto", "Авто"))
+            .on_hover_text(tr(
+                ui,
+                "Choose the sample rate from the enabled constellations.",
+                "Выбирать частоту по включённым спутниковым системам.",
+            ));
+        if app.sim_sample_rate_auto {
+            ui.label(tr_format!(
+                ui,
+                "{:.2} MHz",
+                "{:.2} МГц",
+                app.effective_sample_rate() as f64 / 1e6
+            ));
+        } else {
+            ui.add(
+                egui::Slider::new(&mut app.sim_frequency, 1_250_000..=20_000_000)
+                    .suffix(tr(ui, " Hz", " Гц"))
+                    .step_by(50_000.0),
+            )
+            .on_hover_text(tr(
+                ui,
+                "Baseband sample rate in Hz (1.25 – 20 MHz, in 50 kHz steps).",
+                "Частота дискретизации в Гц (1,25–20 МГц, шаг 50 кГц).",
+            ));
         }
     });
 }
@@ -768,4 +828,81 @@ pub(crate) fn sim_file_row(
         });
     });
     browse_clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{show_sample_rate_controls, show_sim_settings_tab};
+    use crate::{MyApp, simulator::SimOutputType};
+    use eframe::egui;
+
+    fn renders_hackrf_settings(output_type: SimOutputType) -> bool {
+        let context = egui::Context::default();
+        let mut app = MyApp {
+            sim_output_type: output_type,
+            ..MyApp::default()
+        };
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 2400.0),
+                )),
+                ..egui::RawInput::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    show_sim_settings_tab(&mut app, ui);
+                });
+            },
+        );
+
+        output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text)
+                if text.galley.text().contains("HackRF Settings"))
+        })
+    }
+
+    #[test]
+    fn hackrf_settings_are_only_shown_for_hackrf_output() {
+        assert!(renders_hackrf_settings(SimOutputType::HackRf));
+        for output_type in [
+            SimOutputType::IqFile,
+            SimOutputType::Udp,
+            SimOutputType::Tcp,
+            SimOutputType::Null,
+        ] {
+            assert!(!renders_hackrf_settings(output_type));
+        }
+        assert!(!renders_hackrf_settings(SimOutputType::PortaPackC8));
+    }
+
+    #[test]
+    fn portapack_sample_rate_controls_share_hackrf_auto_rate() {
+        let context = egui::Context::default();
+        let mut app = MyApp {
+            sim_output_type: SimOutputType::PortaPackC8,
+            ..MyApp::default()
+        };
+        let output = context.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                show_sample_rate_controls(&mut app, ui);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("Auto"));
+        assert!(rendered_text.contains("3.00 MHz"));
+
+        app.sim_use_galileo = true;
+        assert_eq!(app.effective_sample_rate(), 5_000_000);
+    }
 }

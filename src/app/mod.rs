@@ -240,6 +240,10 @@ pub struct MyApp {
     #[serde(skip)]
     pub sim_iq_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
 
+    /// Pending `PortaPack` C8 output file-dialog receiver (not persisted).
+    #[serde(skip)]
+    pub sim_portapack_c8_dialog: Option<mpsc::Receiver<Option<PathBuf>>>,
+
     /// Format selected for the next global RINEX download.
     pub sim_rinex_format: crate::rinex::RinexFormat,
 
@@ -459,6 +463,9 @@ pub struct MyApp {
     /// Path for IQ file output.
     pub sim_iq_file_path: String,
 
+    /// Path for `PortaPack` C8 output.
+    pub sim_portapack_c8_path: String,
+
     /// UDP destination address for UDP output.
     pub sim_udp_addr: String,
 
@@ -594,6 +601,7 @@ impl Default for MyApp {
             sim_rinex_stale: None,
             sim_rinex_sources_open: false,
             sim_iq_dialog: None,
+            sim_portapack_c8_dialog: None,
             sim_rinex_format: crate::rinex::RinexFormat::default(),
             sim_rinex_gps_sources: crate::rinex::gps_sources(),
             sim_rinex_multi_sources: crate::rinex::multi_sources(),
@@ -669,6 +677,7 @@ impl Default for MyApp {
             sim_log_path: String::new(),
             sim_output_type: crate::simulator::SimOutputType::HackRf,
             sim_iq_file_path: "output.iq".to_owned(),
+            sim_portapack_c8_path: "gps.C8".to_owned(),
             sim_udp_addr: "127.0.0.1:4567".to_owned(),
             sim_tcp_port: 4567,
             sim_use_galileo: false,
@@ -1016,6 +1025,7 @@ mod tests {
             sim_log_path: "position.csv".into(),
             sim_output_type: crate::simulator::SimOutputType::IqFile,
             sim_iq_file_path: "capture.iq".into(),
+            sim_portapack_c8_path: "capture.C8".into(),
             sim_udp_addr: "127.0.0.1:1234".into(),
             sim_tcp_port: 4321,
             sim_use_galileo: true,
@@ -1049,6 +1059,7 @@ mod tests {
             "sim_log_path",
             "sim_output_type",
             "sim_iq_file_path",
+            "sim_portapack_c8_path",
             "sim_udp_addr",
             "sim_tcp_port",
             "sim_use_galileo",
@@ -1121,6 +1132,20 @@ mod tests {
         app.sim_sample_rate_auto = false;
         app.sim_frequency = 8_000_000;
         assert_eq!(app.effective_sample_rate(), 8_000_000);
+    }
+
+    #[test]
+    fn portapack_sink_uses_the_shared_auto_and_manual_sample_rate() {
+        let mut app = MyApp {
+            sim_output_type: crate::simulator::SimOutputType::PortaPackC8,
+            ..MyApp::default()
+        };
+        assert_eq!(app.effective_sample_rate(), 3_000_000);
+        app.sim_use_galileo = true;
+        assert_eq!(app.effective_sample_rate(), 5_000_000);
+        app.sim_sample_rate_auto = false;
+        app.sim_frequency = 2_600_000;
+        assert_eq!(app.effective_sample_rate(), 2_600_000);
     }
 
     #[test]

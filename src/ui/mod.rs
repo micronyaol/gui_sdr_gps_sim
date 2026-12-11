@@ -125,6 +125,14 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
             app.sim_iq_dialog = None;
         }
     }
+    if let Some(rx) = &app.sim_portapack_c8_dialog {
+        if let Ok(path) = rx.try_recv() {
+            if let Some(path) = path {
+                app.sim_portapack_c8_path = path.display().to_string();
+            }
+            app.sim_portapack_c8_dialog = None;
+        }
+    }
     if let Some(rx) = &app.sim_rinex_dialog {
         if let Ok(path) = rx.try_recv() {
             if let Some(path) = path {
@@ -525,10 +533,6 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         }
                         // Right-to-left layout: added last, shown to the left of the bar.
                         ui.label(tr(ui, "Downloading offline map:", "Загрузка офлайн-карты:"));
-                        has_status = true;
-                    }
-                    if !has_status {
-                        ui.weak(tr(ui, "Ready", "Готово"));
                     }
                 });
             });
@@ -558,12 +562,37 @@ mod tests {
     };
 
     #[test]
+    fn status_bar_does_not_show_a_fallback_message() {
+        let context = egui::Context::default();
+        crate::ui::language::set_language(&context, Language::English);
+        let mut app = MyApp::default();
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                ..egui::RawInput::default()
+            },
+            |ctx| {
+                show_status_bar(&mut app, ctx);
+            },
+        );
+
+        assert!(output.shapes.iter().all(|shape| match &shape.shape {
+            egui::Shape::Text(text) => text.galley.text() != "Ready",
+            _ => true,
+        }));
+    }
+
+    #[test]
     fn every_detailed_output_status_is_white_and_left_aligned_during_static_mode() {
         let context = egui::Context::default();
         crate::ui::language::set_language(&context, Language::English);
         let mut app = MyApp {
             sim_output_type: SimOutputType::HackRf,
             sim_iq_file_path: r"C:\captures\static.iq".to_owned(),
+            sim_portapack_c8_path: r"C:\captures\static.C8".to_owned(),
             sim_udp_addr: "127.0.0.1:4567".to_owned(),
             sim_tcp_port: 4321,
             sim_static_thread: Some(std::thread::spawn(|| {})),
@@ -574,15 +603,37 @@ mod tests {
             ..MyApp::default()
         };
 
-        for (output_type, expected) in [
+        for (output_type, expected, sample_rate) in [
             (
                 SimOutputType::HackRf,
                 "Output: HackRF · 1575.42 MHz · TX 47 dB · amp off",
+                "3.00 MS/s",
             ),
-            (SimOutputType::IqFile, "Output: IQ file · static.iq"),
-            (SimOutputType::Udp, "Output: UDP · 127.0.0.1:4567"),
-            (SimOutputType::Tcp, "Output: TCP server · port 4321"),
-            (SimOutputType::Null, "Output: Null · samples discarded"),
+            (
+                SimOutputType::IqFile,
+                "Output: IQ file · static.iq",
+                "3.00 MS/s",
+            ),
+            (
+                SimOutputType::PortaPackC8,
+                "Output: PortaPack C8 · static.C8",
+                "3.00 MS/s",
+            ),
+            (
+                SimOutputType::Udp,
+                "Output: UDP · 127.0.0.1:4567",
+                "3.00 MS/s",
+            ),
+            (
+                SimOutputType::Tcp,
+                "Output: TCP server · port 4321",
+                "3.00 MS/s",
+            ),
+            (
+                SimOutputType::Null,
+                "Output: Null · samples discarded",
+                "3.00 MS/s",
+            ),
         ] {
             app.sim_output_type = output_type;
             let output = context.run(
@@ -609,7 +660,7 @@ mod tests {
                 output_status
                     .galley
                     .text()
-                    .contains("3.00 MS/s · 12.35 MB output")
+                    .contains(&format!("{sample_rate} · 12.35 MB output"))
             );
             assert!(
                 output_status

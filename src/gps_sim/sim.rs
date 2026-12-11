@@ -620,6 +620,40 @@ fn select_sample_rate(override_hz: Option<f64>, widest: Constellation, output: &
     rate
 }
 
+fn portapack_metadata_path(output_path: &std::path::Path) -> Result<std::path::PathBuf, SimError> {
+    let has_c8_extension = output_path
+        .extension()
+        .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("c8"));
+    if !has_c8_extension {
+        return Err(SimError::Config(format!(
+            "PortaPack output path must use the .C8 extension: {}",
+            output_path.display()
+        )));
+    }
+
+    Ok(output_path.with_extension("TXT"))
+}
+
+fn write_portapack_metadata(
+    output_path: &std::path::Path,
+    sample_rate: f64,
+) -> Result<(), SimError> {
+    let metadata_path = portapack_metadata_path(output_path)?;
+    let mut metadata = std::fs::File::create(metadata_path)?;
+    writeln!(
+        metadata,
+        "center_frequency={:.0}\nsample_rate={sample_rate:.0}",
+        super::types::consts::FREQ_L1
+    )?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum FileOutput<'a> {
+    Iq(&'a str),
+    PortaPackC8(&'a str),
+}
+
 impl Simulator {
     /// Return a builder with all settings at their defaults.
     pub fn builder() -> SimulatorBuilder {
@@ -851,7 +885,17 @@ impl Simulator {
             SdrOutput::HackRf { gain_db, amp } => {
                 self.run_hackrf(g0, rx_ecef, ieph, gain_db, amp, istate, log_file)
             }
-            SdrOutput::IqFile { path } => self.run_file(g0, rx_ecef, ieph, &path, istate, log_file),
+            SdrOutput::IqFile { path } => {
+                self.run_file(g0, rx_ecef, ieph, FileOutput::Iq(&path), istate, log_file)
+            }
+            SdrOutput::PortaPackC8 { path } => self.run_file(
+                g0,
+                rx_ecef,
+                ieph,
+                FileOutput::PortaPackC8(&path),
+                istate,
+                log_file,
+            ),
             SdrOutput::Null => self.run_null(g0, rx_ecef, ieph, istate, log_file),
             SdrOutput::PlutoSdr { host, gain_db } => {
                 self.run_plutosdr(g0, rx_ecef, ieph, host, gain_db, istate, log_file)
@@ -992,12 +1036,23 @@ impl Simulator {
         g0: GpsTime,
         rx_ecef: [f64; 3],
         ieph: usize,
-        path: &str,
+        output: FileOutput<'_>,
         istate: Option<Arc<Mutex<InteractiveState>>>,
         log_file: Option<BufWriter<std::fs::File>>,
     ) -> Result<(), SimError> {
-        let mut file = std::fs::File::create(path)?;
+        let (path, portapack_c8) = match output {
+            FileOutput::Iq(path) => (path, false),
+            FileOutput::PortaPackC8(path) => (path, true),
+        };
         let sample_rate = self.effective_sample_rate();
+        let output_path = std::path::Path::new(path);
+        if portapack_c8 {
+            portapack_metadata_path(output_path)?;
+        }
+        let mut file = std::fs::File::create(output_path)?;
+        if portapack_c8 {
+            write_portapack_metadata(output_path, sample_rate)?;
+        }
 
         let emit: Arc<dyn Fn(SimEvent) + Send + Sync> = if let Some(f) = self.on_event {
             Arc::new(f)
@@ -1990,8 +2045,10 @@ mod tests {
     use super::Ephemeris;
     use super::{
         Constellation, GpsTime, NavData, SdrOutput, StartTime, eph_age_secs, merge_eph_sets,
-        nav_is_stale, resolve_start_time, select_sample_rate,
+        nav_is_stale, portapack_metadata_path, resolve_start_time, select_sample_rate,
+        write_portapack_metadata,
     };
+    use crate::gps_sim::SimError;
     use crate::gps_sim::types::IonoUtc;
 
     /// A `NavData` holding only the given GPS ephemeris sets.
@@ -2220,6 +2277,9 @@ mod tests {
             SdrOutput::IqFile {
                 path: "x.iq".into(),
             },
+            SdrOutput::PortaPackC8 {
+                path: "x.C8".into(),
+            },
             SdrOutput::UdpStream {
                 addr: "127.0.0.1:1234".into(),
             },
@@ -2233,6 +2293,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn portapack_metadata_uses_matching_txt_name_and_required_values() -> Result<(), SimError> {
+        let dir = tempfile::tempdir()?;
+        let output_path = dir.path().join("capture.c8");
+        write_portapack_metadata(&output_path, 2_600_000.0)?;
+
+        assert_eq!(
+            portapack_metadata_path(&output_path)?,
+            dir.path().join("capture.TXT")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("capture.TXT"))?,
+            format!(
+                "center_frequency={:.0}\nsample_rate=2600000\n",
+                super::super::types::consts::FREQ_L1
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn portapack_metadata_rejects_non_c8_output_paths() {
+        assert!(matches!(
+            portapack_metadata_path(std::path::Path::new("capture.iq")),
+            Err(SimError::Config(_))
+        ));
     }
 
     /// GPS and Galileo are under the `HackRF` ceiling and must pass through.

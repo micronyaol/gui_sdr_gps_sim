@@ -347,6 +347,9 @@ fn build_output(settings: &SimSettings) -> crate::gps_sim::SdrOutput {
         SimOutputType::IqFile => SdrOutput::IqFile {
             path: settings.iq_file_path.clone(),
         },
+        SimOutputType::PortaPackC8 => SdrOutput::PortaPackC8 {
+            path: settings.portapack_c8_path.clone(),
+        },
         SimOutputType::Udp => SdrOutput::UdpStream {
             addr: settings.udp_addr.clone(),
         },

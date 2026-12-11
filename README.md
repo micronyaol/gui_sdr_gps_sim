@@ -271,7 +271,7 @@ Move the simulated receiver position in real time while the simulation is runnin
 
 ### Simulator settings
 
-The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started, including the output sink, gain and RF amplifier.
+The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started. HackRF-specific controls appear only when HackRF is selected as the output sink.
 
 #### SDR output
 
@@ -332,6 +332,7 @@ Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ
 |---|---|
 | **HackRF** (default) | Transmit via a connected HackRF One. Uses the TX VGA gain and amp settings above. |
 | **IQ File** | Write raw signed 8-bit interleaved IQ samples to a binary file (`[I0, Q0, I1, Q1, …]`). |
+| **PortaPack C8** | Write a `.C8` file for the Mayhem GPS Sim app and a matching `.TXT` file containing the GPS L1 centre frequency and selected sample rate. Uses the same Auto/manual sample-rate setting as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility. |
 | **UDP stream** | Stream IQ bytes to a UDP destination (e.g. `127.0.0.1:4567`). Packets are 32 768 bytes. |
 | **TCP server** | Open a TCP server on the specified port. The app waits for a client, then streams IQ bytes continuously. |
 | **Null** | Generate the signal but discard all output. Useful for benchmarking or testing without hardware. |
@@ -339,6 +340,9 @@ Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ
 While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
 
 > The UDP and TCP outputs work with the included [GNU Radio flow graphs](#gnu-radio-flow-graphs).
+>
+> Copy both PortaPack output files into the SD card's `GPS/` folder. Galileo at the recommended
+> 2.6 MHz rate has a truncated spectrum; use GPS-only for full-band PortaPack playback.
 
 ---
 

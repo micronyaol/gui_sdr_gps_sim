@@ -281,6 +281,10 @@ fn active_output_bytes(app: &MyApp) -> u64 {
         .unwrap_or_default()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "localizes the concise status text and tooltip for each supported output sink"
+)]
 fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
     match &app.sim_output_type {
         SimOutputType::HackRf => {
@@ -323,6 +327,27 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
                     "IQ output path: {}",
                     "Путь выходного файла IQ: {}",
                     app.sim_iq_file_path,
+                ),
+            )
+        }
+        SimOutputType::PortaPackC8 => {
+            let file_name = std::path::Path::new(&app.sim_portapack_c8_path)
+                .file_name()
+                .map_or_else(
+                    || tr(ui, "(not set)", "(не задано)").to_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+            (
+                tr_format!(
+                    ui,
+                    "Output: PortaPack C8 · {file_name}",
+                    "Выход: PortaPack C8 · {file_name}",
+                ),
+                tr_format!(
+                    ui,
+                    "Creates {} and matching .TXT metadata (GPS L1 1575.42 MHz).",
+                    "Создаёт {} и соответствующий файл метаданных .TXT (GPS L1, 1575,42 МГц).",
+                    app.sim_portapack_c8_path,
                 ),
             )
         }
@@ -415,6 +440,7 @@ mod tests {
         for (output_type, expected) in [
             (SimOutputType::HackRf, "Output: HackRF"),
             (SimOutputType::IqFile, "Output: IQ file · test.iq"),
+            (SimOutputType::PortaPackC8, "Output: PortaPack C8 · gps.C8"),
             (SimOutputType::Udp, "Output: UDP · 192.0.2.1:4567"),
             (SimOutputType::Tcp, "Output: TCP server · port 4321"),
             (SimOutputType::Null, "Output: Null · samples discarded"),

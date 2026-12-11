@@ -77,6 +77,10 @@ pub enum SdrOutput {
     /// with `gnss-sdr`.
     IqFile { path: String },
 
+    /// Write 8-bit IQ samples as a `PortaPack` GPS Sim `.C8` file and create
+    /// the adjacent `.TXT` metadata file required by the `PortaPack`.
+    PortaPackC8 { path: String },
+
     /// Discard all generated samples (useful for benchmarking and testing).
     Null,
 
@@ -113,9 +117,11 @@ impl SdrOutput {
         match self {
             Self::HackRf { .. } => Some(types::consts::HACKRF_MAX_SAMPLE_RATE),
             Self::PlutoSdr { .. } => Some(types::consts::PLUTO_MAX_SAMPLE_RATE),
-            Self::IqFile { .. } | Self::Null | Self::UdpStream { .. } | Self::TcpServer { .. } => {
-                None
-            }
+            Self::IqFile { .. }
+            | Self::PortaPackC8 { .. }
+            | Self::Null
+            | Self::UdpStream { .. }
+            | Self::TcpServer { .. } => None,
         }
     }
 }

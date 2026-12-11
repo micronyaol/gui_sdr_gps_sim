@@ -8,6 +8,8 @@ pub enum SimOutputType {
     HackRf,
     /// Write raw 8-bit IQ samples to a file.
     IqFile,
+    /// Write 8-bit IQ samples and `PortaPack` GPS Sim metadata.
+    PortaPackC8,
     /// Stream IQ samples over UDP.
     Udp,
     /// Stream IQ samples over TCP (server mode).
@@ -40,6 +42,8 @@ pub struct SimSettings {
     pub use_galileo: bool,
     /// Path to the IQ output file (used when `output_type == IqFile`).
     pub iq_file_path: String,
+    /// Path to the `.C8` file (used when `output_type == PortaPackC8`).
+    pub portapack_c8_path: String,
     /// UDP destination address (used when `output_type == Udp`), e.g. `"127.0.0.1:4567"`.
     pub udp_addr: String,
     /// TCP server port (used when `output_type == Tcp`).
