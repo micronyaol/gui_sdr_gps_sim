@@ -11,7 +11,7 @@ mod simulation;
 mod state;
 mod waypoints;
 
-use std::{path::PathBuf, sync::mpsc};
+use std::{path::PathBuf, sync::mpsc, time::Instant};
 
 use crate::{
     ui,
@@ -30,8 +30,14 @@ pub struct RinexSelection {
 }
 
 pub enum RinexDownloadEvent {
-    Progress { downloaded: u64, total: u64 },
-    Finished(Result<PathBuf, String>),
+    Progress {
+        downloaded: u64,
+        total: u64,
+    },
+    Finished {
+        result: Result<PathBuf, String>,
+        initialize_constellations: bool,
+    },
 }
 
 fn serialize_map_memory<S>(memory: &walkers::MapMemory, serializer: S) -> Result<S::Ok, S::Error>
@@ -231,6 +237,14 @@ pub struct MyApp {
     /// Whether the selected RINEX file's ephemeris is more than two hours old.
     #[serde(skip)]
     pub sim_rinex_stale: Option<bool>,
+
+    /// Download new navigation data automatically when the selected file is missing or stale.
+    pub sim_rinex_auto_update: bool,
+
+    #[serde(skip)]
+    pub(crate) sim_rinex_last_check: Option<Instant>,
+    #[serde(skip)]
+    pub(crate) sim_rinex_last_download: Option<Instant>,
 
     /// Whether to show direct navigation-data source URLs.
     #[serde(skip)]
@@ -599,6 +613,9 @@ impl Default for MyApp {
             sim_last_mode: SimTab::Dynamic,
             sim_rinex_path: crate::rinex::today_multi_gnss_path(),
             sim_rinex_stale: None,
+            sim_rinex_auto_update: false,
+            sim_rinex_last_check: None,
+            sim_rinex_last_download: None,
             sim_rinex_sources_open: false,
             sim_iq_dialog: None,
             sim_portapack_c8_dialog: None,
@@ -940,8 +957,99 @@ impl eframe::App for MyApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPage, Language, MyApp, SimTab};
+    use super::{AppPage, Language, MyApp, RinexDownloadEvent, SimTab};
     use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn rinex_auto_update_skips_download_for_fresh_data_and_rechecks_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("navigation.rnx");
+        let mut data = format!(
+            "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\nG01 2020 01 01 00 00 00\n",
+            "     3.04           N: GNSS NAV DATA    M", ""
+        );
+        data.push_str(&format!("    {:19.12E}{:19.12E}\n", 0.0, 0.0).repeat(7));
+        std::fs::write(&path, data)?;
+        let now = Instant::now();
+        let mut app = MyApp {
+            sim_rinex_auto_update: true,
+            sim_rinex_path: Some(path),
+            sim_rinex_stale: Some(false),
+            sim_rinex_last_check: Some(now),
+            sim_rinex_multi_sources: Vec::new(),
+            ..MyApp::default()
+        };
+
+        assert_eq!(
+            app.poll_rinex_auto_update(now + Duration::from_secs(299)),
+            Some(Duration::from_secs(1))
+        );
+        assert!(!app.rinex_busy());
+        app.poll_rinex_auto_update(now + Duration::from_secs(300));
+        assert!(app.sim_rinex_download.is_none());
+        let selection = app
+            .sim_rinex_analysis
+            .take()
+            .ok_or("freshness recheck did not start")?
+            .recv_timeout(Duration::from_secs(10))?
+            .map_err(std::io::Error::other)?;
+        assert!(selection.stale);
+        assert!(!selection.initialize_constellations);
+        app.apply_rinex_selection(selection);
+        app.poll_rinex_auto_update(now + Duration::from_secs(300));
+        let event = app
+            .sim_rinex_download
+            .take()
+            .ok_or("download did not start after stale data was detected")?
+            .recv_timeout(Duration::from_secs(10))?;
+        assert!(matches!(
+            event,
+            RinexDownloadEvent::Finished {
+                result: Err(_),
+                initialize_constellations: false,
+            }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn rinex_auto_update_is_opt_in_defers_while_busy_and_backs_off_after_failure()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let now = Instant::now();
+        let mut app = MyApp {
+            sim_rinex_path: None,
+            sim_rinex_multi_sources: Vec::new(), // Exercise the worker without network requests.
+            ..MyApp::default()
+        };
+        assert_eq!(app.poll_rinex_auto_update(now), None);
+        assert!(!app.rinex_busy());
+
+        app.sim_rinex_auto_update = true;
+        let (_tx, rx) = std::sync::mpsc::channel();
+        app.sim_rinex_dialog = Some(rx);
+        assert_eq!(app.poll_rinex_auto_update(now), None);
+        assert!(app.sim_rinex_download.is_none());
+
+        app.sim_rinex_dialog = None;
+        app.poll_rinex_auto_update(now);
+        let event = app
+            .sim_rinex_download
+            .take()
+            .ok_or("download did not start for missing data")?
+            .recv_timeout(Duration::from_secs(10))?;
+        assert!(matches!(
+            event,
+            RinexDownloadEvent::Finished { result: Err(_), .. }
+        ));
+        assert_eq!(
+            app.poll_rinex_auto_update(now + Duration::from_secs(899)),
+            Some(Duration::from_secs(1))
+        );
+        assert!(!app.rinex_busy());
+        Ok(())
+    }
 
     #[test]
     fn missing_selected_rinex_is_cleared() -> Result<(), Box<dyn std::error::Error>> {
@@ -970,6 +1078,7 @@ mod tests {
             sim_tab: SimTab::Interactive,
             sim_rinex_path: Some(PathBuf::from("dynamic.nav")),
             sim_rinex_format: crate::rinex::RinexFormat::MultiGnss,
+            sim_rinex_auto_update: true,
             sim_static_lat: "13.72".to_owned(),
             sim_static_lon: "100.55".to_owned(),
             sim_static_alt: "2".to_owned(),
@@ -984,6 +1093,7 @@ mod tests {
         assert_eq!(restored.current_mode, AppPage::ManageWaypoints);
         assert_eq!(restored.sim_tab, SimTab::Interactive);
         assert_eq!(restored.sim_rinex_path, app.sim_rinex_path);
+        assert!(restored.sim_rinex_auto_update);
         assert_eq!(
             restored.sim_rinex_format,
             crate::rinex::RinexFormat::MultiGnss

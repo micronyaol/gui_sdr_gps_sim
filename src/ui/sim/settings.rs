@@ -65,10 +65,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 
     ui.add_enabled_ui(!either_running, |ui| {
         group_full_width(ui, |ui| {
-            section_title(
-                ui,
-                ("Download Navigation Data", "Загрузка навигационных данных"),
-            );
+            section_title(ui, ("RINEX Updates", "Обновление данных RINEX"));
             show_rinex_download_controls(app, ui);
         });
     });
@@ -511,9 +508,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
 ///
 /// Used by the Settings tab. `ui.close()` only has an effect inside a menu.
 fn show_rinex_file_controls(app: &mut MyApp, ui: &mut egui::Ui) {
-    let busy = app.sim_rinex_dialog.is_some()
-        || app.sim_rinex_download.is_some()
-        || app.sim_rinex_analysis.is_some();
+    let busy = app.rinex_busy();
 
     ui.add_space(4.0);
 
@@ -627,9 +622,21 @@ fn show_sample_rate_controls(app: &mut MyApp, ui: &mut egui::Ui) {
 }
 
 fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
-    let busy = app.sim_rinex_dialog.is_some()
-        || app.sim_rinex_download.is_some()
-        || app.sim_rinex_analysis.is_some();
+    let busy = app.rinex_busy();
+    if ui
+        .checkbox(
+            &mut app.sim_rinex_auto_update,
+            tr(ui, "Update automatically", "Обновлять автоматически"),
+        )
+        .on_hover_text(tr(
+            ui,
+            "While the app is open, download navigation data using the selected format and sources when the current file is missing or out of date. Updates wait until simulations stop.",
+            "Пока приложение открыто, скачивать навигационные данные в выбранном формате из настроенных источников, если текущий файл отсутствует или устарел. Обновление начнётся после остановки симуляции.",
+        ))
+        .changed()
+    {
+        ui.ctx().request_repaint();
+    }
     ui.horizontal(|ui| {
         ui.add_enabled_ui(!busy, |ui| {
             ui.label(tr(ui, "Source format:", "Формат источника:"));

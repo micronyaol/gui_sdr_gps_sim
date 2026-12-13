@@ -230,10 +230,11 @@ Simulates a receiver moving along a route loaded from a CSV file.
 
 **Steps:**
 
-1. **RINEX navigation file** — the **RINEX Navigation Data** group at the top of the Settings tab selects a `.nav` / `.rnx` file or downloads a broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `rinex/` in the [data directory](#where-files-are-stored).
+1. **RINEX navigation file** — use **RINEX Navigation Data** in the Settings tab to select a `.nav` / `.rnx` file, or **RINEX Updates** to download broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `rinex/` in the [data directory](#where-files-are-stored).
    - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or [BKG GPS stations](https://igs.bkg.bund.de/root_ftp/IGS/obs/). BKG station files may be less complete than merged files.
    - **RINEX 3 multi-GNSS** (the default) uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
    - **Sources…** changes the saved source priority separately for each format. For each UTC day, starting with today and going back up to seven days, the app tries sources in that order; it stops at the first successful download.
+   - **Update automatically** is off by default. When enabled, the app checks the selected file on launch and every five minutes while idle. It downloads using the configured format and sources only if the file is missing or its median GPS ephemeris age exceeds two hours. Updates wait for any running simulation to stop; if the data is still missing or stale, automatic download attempts are at least 15 minutes apart.
    The format choice controls downloads only; it does not change the selected file.
 
 2. **Select a route** — either:

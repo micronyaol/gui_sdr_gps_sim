@@ -91,7 +91,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 
 **Data flow for GPS simulation:**
 
-1. User selects a RINEX nav file (or downloads today's file via `download_rinex()`: CDDIS on a `std::thread::spawn`, BKG on `self.rt`) and a UMF motion file, then clicks "Start".
+1. User selects a RINEX nav file (or downloads it via `download_rinex()`: RINEX 2 on a dedicated OS thread, RINEX 3 on `self.rt`) and a UMF motion file, then clicks "Start". The opt-in **RINEX Updates** checkbox rechecks freshness every five idle minutes via the same background analysis and downloads only when the selected file is missing or stale. It uses the configured format and sources, preserves initialized constellation settings, and spaces automatic download attempts at least 15 minutes apart.
 2. The UI spawns a dedicated OS thread running `simulator::worker::run()` (dynamic route) or `run_static_loop()` (fixed position).
 3. `worker` calls `gps_sim::Simulator::builder()` with RINEX path, location/motion-file, output target, stop flag, and an `on_event` callback, then calls `.run()`.
 4. Inside `gps_sim`, the signal chain is: RINEX → ephemeris → channel allocator (≤12 SVs) → 100 ms IQ accumulation loop → FIFO (8 × 262 KB) → TX thread → HackRF / IQ file / PortaPack C8 + TXT metadata / UDP / TCP / Null.
@@ -228,6 +228,7 @@ Page functions live in one module per page and are `pub(crate)`; the actions str
 - `sortable_header_text(ui, label, col_idx, sort_col, sort_asc)` — clickable text header with ▲/▼ arrows for tables
 - Use `status_message(ui, text, color)` for status-bar messages so status and error labels share the same text style; use white for normal status and red for errors.
 - While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
+- Skip status-bar columns when the available width cannot fit the column spacing; a startup frame can report zero width.
 
 **map_plugin.rs plugins:**
 - `ClickCapturePlugin` — captures primary-click position; skips the zoom-button exclusion zone (`ZOOM_WIDGET_EXCLUSION`)

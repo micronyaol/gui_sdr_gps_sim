@@ -196,8 +196,11 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
                     app.sim_rinex_progress = (total > 0)
                         .then(|| (downloaded as f64 / total as f64).clamp(0.0, 1.0) as f32);
                 }
-                Ok(RinexDownloadEvent::Finished(result)) => {
-                    download_finished = Some(result);
+                Ok(RinexDownloadEvent::Finished {
+                    result,
+                    initialize_constellations,
+                }) => {
+                    download_finished = Some((result, initialize_constellations));
                     break;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -208,11 +211,11 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
             }
         }
     }
-    if let Some(result) = download_finished {
+    if let Some((result, initialize_constellations)) = download_finished {
         app.sim_rinex_download = None;
         app.sim_rinex_progress = None;
         match result {
-            Ok(path) => app.analyze_rinex(path, true),
+            Ok(path) => app.analyze_rinex(path, initialize_constellations),
             Err(error) => {
                 app.sim_rinex_dl_error =
                     Some(UiError::diagnostic(error, "Не удалось скачать файл RINEX"));
@@ -324,6 +327,10 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
 
+    if let Some(delay) = app.poll_rinex_auto_update(std::time::Instant::now()) {
+        ctx.request_repaint_after(delay);
+    }
+
     ctx.set_theme(app.theme_preference);
     language::set_language(ctx, app.language);
     update_map_theme(app, ctx);
@@ -377,6 +384,9 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
     egui::TopBottomPanel::bottom("app_status_bar")
         .resizable(false)
         .show(ctx, |ui| {
+            if ui.available_width() <= ui.spacing().item_spacing.x {
+                return;
+            }
             ui.columns(2, |columns| {
                 let [left, right] = columns else {
                     return;
@@ -455,8 +465,7 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         let running = app.sim_thread.is_some()
                             || app.sim_static_thread.is_some()
                             || app.sim_interactive_thread.is_some();
-                        let busy =
-                            app.sim_rinex_download.is_some() || app.sim_rinex_analysis.is_some();
+                        let busy = app.rinex_busy();
                         let update_label = if busy {
                             tr(ui, "Updating…", "Обновление…")
                         } else {
@@ -560,6 +569,22 @@ mod tests {
         app::Language,
         simulator::{SimOutputType, SimState},
     };
+
+    #[test]
+    fn status_bar_handles_a_zero_width_startup_frame() {
+        let context = egui::Context::default();
+        let mut app = MyApp::default();
+        let _output = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(0.0, 750.0),
+                )),
+                ..egui::RawInput::default()
+            },
+            |ctx| show_status_bar(&mut app, ctx),
+        );
+    }
 
     #[test]
     fn status_bar_does_not_show_a_fallback_message() {

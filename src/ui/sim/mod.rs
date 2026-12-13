@@ -76,7 +76,9 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
                 app.sim_interactive_stop_flag.store(true, Ordering::Relaxed);
             }
 
-            let rinex_ready = app.sim_rinex_path.is_some() && app.sim_rinex_analysis.is_none();
+            let rinex_ready = app.sim_rinex_path.is_some()
+                && app.sim_rinex_download.is_none()
+                && app.sim_rinex_analysis.is_none();
             let coords_ready = |lat: &str, lon: &str| {
                 lat.trim().parse::<f64>().is_ok() && lon.trim().parse::<f64>().is_ok()
             };

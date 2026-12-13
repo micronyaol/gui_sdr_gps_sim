@@ -3,11 +3,60 @@
 //! Each `start_*` method spawns a dedicated OS thread running the matching
 //! `simulator::worker` entry point and stores the handles on [`MyApp`].
 
-use std::sync::mpsc;
+use std::{
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 use crate::app::MyApp;
 
+const RINEX_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const RINEX_RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
+
 impl MyApp {
+    pub(crate) fn rinex_busy(&self) -> bool {
+        self.sim_rinex_dialog.is_some()
+            || self.sim_rinex_download.is_some()
+            || self.sim_rinex_analysis.is_some()
+    }
+
+    /// Run due maintenance, returning the time until the next idle check.
+    pub(crate) fn poll_rinex_auto_update(&mut self, now: Instant) -> Option<Duration> {
+        if !self.sim_rinex_auto_update
+            || self.rinex_busy()
+            || self.sim_thread.is_some()
+            || self.sim_static_thread.is_some()
+            || self.sim_interactive_thread.is_some()
+        {
+            return None;
+        }
+
+        if let Some(path) = &self.sim_rinex_path
+            && self.sim_rinex_stale != Some(true)
+        {
+            if let Some(last_check) = self.sim_rinex_last_check {
+                let remaining =
+                    RINEX_CHECK_INTERVAL.saturating_sub(now.saturating_duration_since(last_check));
+                if !remaining.is_zero() {
+                    return Some(remaining);
+                }
+            }
+            self.start_rinex_analysis(path.clone(), false);
+            return Some(Duration::ZERO);
+        }
+
+        if let Some(last_download) = self.sim_rinex_last_download {
+            let remaining =
+                RINEX_RETRY_INTERVAL.saturating_sub(now.saturating_duration_since(last_download));
+            if !remaining.is_zero() {
+                return Some(remaining);
+            }
+        }
+        self.start_rinex_download(!self.sim_rinex_constellations_initialized, now);
+        Some(Duration::ZERO)
+    }
+
     /// Clear a selected navigation file that has been removed from disk.
     pub(crate) fn clear_missing_rinex(&mut self) {
         if let Some(path) = &self.sim_rinex_path {
@@ -20,16 +69,16 @@ impl MyApp {
         }
     }
 
-    /// Analyze a selected navigation file off the UI thread.
-    pub(crate) fn analyze_rinex(
-        &mut self,
-        path: std::path::PathBuf,
-        initialize_constellations: bool,
-    ) {
-        let (tx, rx) = mpsc::channel();
-        self.sim_rinex_analysis = Some(rx);
+    /// Analyze a newly selected or downloaded navigation file off the UI thread.
+    pub(crate) fn analyze_rinex(&mut self, path: PathBuf, initialize_constellations: bool) {
         self.sim_rinex_dl_error = None;
         self.sim_rinex_stale = None;
+        self.start_rinex_analysis(path, initialize_constellations);
+    }
+
+    fn start_rinex_analysis(&mut self, path: PathBuf, initialize_constellations: bool) {
+        let (tx, rx) = mpsc::channel();
+        self.sim_rinex_analysis = Some(rx);
         std::thread::spawn(move || {
             let result = crate::gps_sim::rinex::load(&path.to_string_lossy())
                 .map(|nav| {
@@ -57,6 +106,7 @@ impl MyApp {
         }
         self.sim_rinex_constellations_initialized = true;
         self.sim_rinex_stale = Some(selection.stale);
+        self.sim_rinex_last_check = Some(Instant::now());
     }
 
     /// Update the selected file from the source matching its RINEX version.
@@ -82,8 +132,13 @@ impl MyApp {
     /// The result is delivered via `sim_rinex_download`; the UI polls it each
     /// frame and analyzes the file on success.
     pub fn download_rinex(&mut self) {
+        self.start_rinex_download(true, Instant::now());
+    }
+
+    fn start_rinex_download(&mut self, initialize_constellations: bool, now: Instant) {
         let (tx, rx) = mpsc::channel();
         self.sim_rinex_download = Some(rx);
+        self.sim_rinex_last_download = Some(now);
         self.sim_rinex_dl_error = None;
         self.sim_rinex_progress = None;
         let (doy, year) = crate::rinex::today_doy_year();
@@ -113,7 +168,10 @@ impl MyApp {
                         &mut report_progress,
                     );
                     if tx
-                        .send(crate::app::RinexDownloadEvent::Finished(result))
+                        .send(crate::app::RinexDownloadEvent::Finished {
+                            result,
+                            initialize_constellations,
+                        })
                         .is_err()
                     {
                         log::warn!("RINEX download result receiver was dropped");
@@ -140,7 +198,10 @@ impl MyApp {
                     )
                     .await;
                     if tx
-                        .send(crate::app::RinexDownloadEvent::Finished(result))
+                        .send(crate::app::RinexDownloadEvent::Finished {
+                            result,
+                            initialize_constellations,
+                        })
                         .is_err()
                     {
                         log::warn!("RINEX download result receiver was dropped");

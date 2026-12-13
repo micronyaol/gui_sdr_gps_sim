@@ -10,6 +10,15 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a startup crash when the window initially reports zero width.
+
+### Added
+
+- **RINEX Updates** can automatically download navigation data when the selected
+  file is missing or out of date. Automatic updates are off by default.
+
 ### Changed
 
 - The simulator start time now defaults to the current UTC time; clearing the
