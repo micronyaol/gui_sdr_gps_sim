@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 profile="${1:-release}"
-if [[ $# -gt 1 || ( "$profile" != "dev" && "$profile" != "release" ) ]]; then
-    echo "Usage: bash build.sh [dev|release]" >&2
+target="${2:-}"
+if [[ $# -gt 2 || ( "$profile" != "dev" && "$profile" != "release" ) || ( -n "$target" && ! "$target" =~ ^[A-Za-z0-9_-]+$ ) ]]; then
+    echo "Usage: bash build.sh [dev|release] [rust-target]" >&2
     exit 1
 fi
 
@@ -58,12 +59,20 @@ awk -v version="$version" '
 mv "$temporary_manifest" "$manifest"
 trap - EXIT
 
-if [[ "$profile" == "release" ]]; then
-    cargo build --release
-    output_dir="target/release"
+if [[ -n "$target" ]]; then
+    cargo_target=(--target "$target")
+    output_root="target/$target"
 else
-    cargo build
-    output_dir="target/debug"
+    cargo_target=()
+    output_root="target"
+fi
+
+if [[ "$profile" == "release" ]]; then
+    cargo build --release "${cargo_target[@]}"
+    output_dir="$output_root/release"
+else
+    cargo build "${cargo_target[@]}"
+    output_dir="$output_root/debug"
 fi
 
 # Keep the full offline map cached in ./map, but ship only its global

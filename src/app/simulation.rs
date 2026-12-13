@@ -32,25 +32,26 @@ impl MyApp {
             return None;
         }
 
-        if let Some(path) = &self.sim_rinex_path
-            && self.sim_rinex_stale != Some(true)
-        {
-            if let Some(last_check) = self.sim_rinex_last_check {
-                let remaining =
-                    RINEX_CHECK_INTERVAL.saturating_sub(now.saturating_duration_since(last_check));
-                if !remaining.is_zero() {
-                    return Some(remaining);
-                }
+        let mut next_check = None;
+        if let Some(path) = &self.sim_rinex_path {
+            let remaining = self.sim_rinex_last_check.map_or(Duration::ZERO, |last| {
+                RINEX_CHECK_INTERVAL.saturating_sub(now.saturating_duration_since(last))
+            });
+            if remaining.is_zero() {
+                self.start_rinex_analysis(path.clone(), false, now);
+                return Some(Duration::ZERO);
             }
-            self.start_rinex_analysis(path.clone(), false);
-            return Some(Duration::ZERO);
+            if self.sim_rinex_stale != Some(true) {
+                return Some(remaining);
+            }
+            next_check = Some(remaining);
         }
 
         if let Some(last_download) = self.sim_rinex_last_download {
             let remaining =
                 RINEX_RETRY_INTERVAL.saturating_sub(now.saturating_duration_since(last_download));
             if !remaining.is_zero() {
-                return Some(remaining);
+                return Some(next_check.map_or(remaining, |check| check.min(remaining)));
             }
         }
         self.start_rinex_download(!self.sim_rinex_constellations_initialized, now);
@@ -73,12 +74,18 @@ impl MyApp {
     pub(crate) fn analyze_rinex(&mut self, path: PathBuf, initialize_constellations: bool) {
         self.sim_rinex_dl_error = None;
         self.sim_rinex_stale = None;
-        self.start_rinex_analysis(path, initialize_constellations);
+        self.start_rinex_analysis(path, initialize_constellations, Instant::now());
     }
 
-    fn start_rinex_analysis(&mut self, path: PathBuf, initialize_constellations: bool) {
+    fn start_rinex_analysis(
+        &mut self,
+        path: PathBuf,
+        initialize_constellations: bool,
+        now: Instant,
+    ) {
         let (tx, rx) = mpsc::channel();
         self.sim_rinex_analysis = Some(rx);
+        self.sim_rinex_last_check = Some(now);
         std::thread::spawn(move || {
             let result = crate::gps_sim::rinex::load(&path.to_string_lossy())
                 .map(|nav| {
@@ -106,7 +113,6 @@ impl MyApp {
         }
         self.sim_rinex_constellations_initialized = true;
         self.sim_rinex_stale = Some(selection.stale);
-        self.sim_rinex_last_check = Some(Instant::now());
     }
 
     /// Update the selected file from the source matching its RINEX version.
@@ -180,7 +186,7 @@ impl MyApp {
             }
             crate::rinex::RinexFormat::MultiGnss => {
                 let sources = self.sim_rinex_multi_sources.clone();
-                self.rt.spawn(async move {
+                self.runtime().spawn(async move {
                     let progress_tx = tx.clone();
                     let mut report_progress = move |downloaded, total| {
                         if progress_tx

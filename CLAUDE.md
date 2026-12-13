@@ -29,7 +29,8 @@ bash check.sh
 ```
 
 Use the platform build script (`build.sh` or `build.ps1`) with `dev` or
-`release` for versioned builds. Starting from `0.2.1`, each Git commit advances
+`release` for versioned builds; an optional Rust target can be passed as the
+second argument for cross-compilation. Starting from `0.2.1`, each Git commit advances
 the first three components as a decimal counter, and each build increments the fourth
 component. Cargo represents that fourth component as SemVer build metadata
 (for example, `1.1.3+1` corresponds to `1.1.3.1`); the scripts need full Git
@@ -38,7 +39,7 @@ version-increment script. On Windows run `.\build.ps1 dev`; on Linux/macOS run
 `bash build.sh dev`. Plain `cargo run` remains an unversioned development run.
 Before a Windows dev build, always close the app if `target\debug\gui_sdr_gps_sim.exe` is running; Windows locks the executable and Cargo cannot replace it.
 Keep builds and tests in the existing `target` directory and use the dev (`debug`) target; do not create or select a separate target directory unless the user explicitly authorizes it.
-Both scripts also cache the offline map in `./map` (downloaded once if `complete.stamp` is missing) and ship only zoom 0-4 in `target/<profile>/map`; regional zoom 5-12 tiles are not bundled.
+Both scripts also cache the offline map in `./map` (downloaded once if `complete.stamp` is missing) and ship only zoom 0-4 in `target/<profile>/map`; regional zoom 5-12 tiles are not bundled. If the download fails, the release workflow packages only the executable.
 
 ## Architecture
 
@@ -91,7 +92,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 
 **Data flow for GPS simulation:**
 
-1. User selects a RINEX nav file (or downloads it via `download_rinex()`: RINEX 2 on a dedicated OS thread, RINEX 3 on `self.rt`) and a UMF motion file, then clicks "Start". The opt-in **RINEX Updates** checkbox rechecks freshness every five idle minutes via the same background analysis and downloads only when the selected file is missing or stale. It uses the configured format and sources, preserves initialized constellation settings, and spaces automatic download attempts at least 15 minutes apart.
+1. User selects a RINEX nav file (or downloads it via `download_rinex()`: RINEX 2 on a dedicated OS thread, RINEX 3 on `self.rt`) and a UMF motion file, then clicks "Start". The opt-in **RINEX Updates** checkbox rechecks freshness every five idle minutes via the same background analysis, including between download attempts, and downloads only when the selected file is missing or stale. It uses the configured format and sources, preserves initialized constellation settings, and spaces automatic download attempts at least 15 minutes apart.
 2. The UI spawns a dedicated OS thread running `simulator::worker::run()` (dynamic route) or `run_static_loop()` (fixed position).
 3. `worker` calls `gps_sim::Simulator::builder()` with RINEX path, location/motion-file, output target, stop flag, and an `on_event` callback, then calls `.run()`.
 4. Inside `gps_sim`, the signal chain is: RINEX → ephemeris → channel allocator (≤12 SVs) → 100 ms IQ accumulation loop → FIFO (8 × 262 KB) → TX thread → HackRF / IQ file / PortaPack C8 + TXT metadata / UDP / TCP / Null.
@@ -216,6 +217,8 @@ These tests anchor their expectations to `grx` and the pseudorange — **never t
 - `SidePanel` (left) — logo (click → Home) + four `nav_image_active_with_tooltip` buttons that set `app.current_mode`
 - `CentralPanel` — wraps all page content in a `ScrollArea::vertical()` (auto-scrolls when content exceeds window height), then dispatches on `app.current_mode`
 
+On exit, signal simulation stop flags and cancel the map download. Shut down the app Tokio runtime without waiting for blocking tasks, and dispose of `HttpTiles` on a background thread: walkers joins its tile runtime on drop, which can otherwise stall the UI on shutdown or a theme change.
+
 Because egui closures hold borrows, mutations triggered by button clicks are **deferred**: page functions return an actions struct (`RouteLibraryActions`, `WaypointPageActions`, `RoutePageActions`) applied after the closure completes.
 
 Page functions live in one module per page and are `pub(crate)`; the actions structs' fields are `pub(crate)` too, because `ui::chrome::show_central_panel` applies them after the page closure returns.
@@ -237,7 +240,7 @@ Page functions live in one module per page and are `pub(crate)`; the actions str
 - `EditableRoutePlugin` — interactive route editor: drag vertices, click near a segment to insert a point, click away to append; uses `nearest_segment_idx` + `point_to_segment_dist` helpers
 - `PolylinePlugin` — blue numbered polyline (used for waypoint routes)
 
-Both offline and direct OpenFreeMap tile sources report 256 px tiles so walkers uses OpenFreeMap tile coordinates directly, avoiding the 512 px source adjustment that subtracts one from zoom and can underflow at zoom 0. First-run startup displays the world view before the IP lookup completes, preventing failed high-zoom requests from being cached as empty; on lookup failure it keeps the world view and retries next launch. Automatic first-run map download then requests only the world overview, not a regional extract. Keep the higher-contrast light/dark map palette, with clear distinction between land, water, roads and boundaries, and sparse place labels: country labels remain visible, then state, city and town labels appear at progressively closer zooms; omit road, water and POI text labels. All map views share one `HttpTiles` fetcher/cache; keep pan/zoom memory separate per view but do not add per-view tile caches, which multiply decoded-tile memory. `LocalFirstSource::max_zoom` is 12 so deeper zooms over-zoom the last downloaded level instead of going blank offline. Tiles at zoom 5-12 exist offline only around the downloaded area.
+Both offline and direct OpenFreeMap tile sources report 256 px tiles so walkers uses OpenFreeMap tile coordinates directly, avoiding the 512 px source adjustment that subtracts one from zoom and can underflow at zoom 0. First-run startup displays the world view before the IP lookup completes, preventing failed high-zoom requests from being cached as empty; on lookup failure it keeps the world view and retries next launch. Automatic first-run map download then requests only the world overview, not a regional extract. The background download must be cancelled on app exit so slow or unavailable servers cannot keep its worker running after the window closes. Keep the higher-contrast light/dark map palette, with clear distinction between land, water, roads and boundaries, and sparse place labels: country labels remain visible, then state, city and town labels appear at progressively closer zooms; omit road, water and POI text labels. All map views share one `HttpTiles` fetcher/cache; keep pan/zoom memory separate per view but do not add per-view tile caches, which multiply decoded-tile memory. `LocalFirstSource::max_zoom` is 12 so deeper zooms over-zoom the last downloaded level instead of going blank offline. Tiles at zoom 5-12 exist offline only around the downloaded area.
 
 **Persistence:**
 

@@ -5,6 +5,7 @@
 //! `OpenFreeMap` server for tiles that were never downloaded, so the maps keep
 //! working without internet for the downloaded area.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, SystemTime};
@@ -329,20 +330,43 @@ pub(crate) fn start_download(
     center: Option<(f64, f64)>,
     refresh: bool,
     automatic: bool,
-) -> mpsc::Receiver<MapDownloadEvent> {
+) -> (
+    mpsc::Receiver<MapDownloadEvent>,
+    tokio::sync::watch::Sender<bool>,
+) {
     let (tx, rx) = mpsc::channel();
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
     std::thread::spawn(move || {
         let result = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .map_err(|error| error.to_string())
-            .and_then(|runtime| runtime.block_on(download(center, refresh, automatic, &tx)));
+            .and_then(|runtime| {
+                runtime.block_on(run_or_cancel(
+                    cancel_rx,
+                    download(center, refresh, automatic, &tx),
+                ))
+            });
         if tx.send(MapDownloadEvent::Finished(result)).is_err() {
             log::debug!("Offline map download receiver was dropped");
         }
     });
-    rx
+    (rx, cancel_tx)
+}
+
+async fn run_or_cancel<F>(
+    mut cancel: tokio::sync::watch::Receiver<bool>,
+    work: F,
+) -> Result<(), String>
+where
+    F: Future<Output = Result<(), String>>,
+{
+    tokio::select! {
+        biased;
+        _ = cancel.changed() => Ok(()),
+        result = work => result,
+    }
 }
 
 /// Downloads the offline map and waits for it; used by the build scripts
@@ -473,8 +497,22 @@ async fn store_tile(
 
 #[cfg(test)]
 mod tests {
-    use super::{LocalFirstSource, OnlineOpenFreeMap, parse_request, tile_xy, tiles_to_download};
+    use super::{
+        LocalFirstSource, OnlineOpenFreeMap, parse_request, run_or_cancel, tile_xy,
+        tiles_to_download,
+    };
     use walkers::sources::TileSource as _;
+
+    #[tokio::test]
+    async fn map_download_stops_when_its_cancel_signal_is_sent() {
+        let (cancel, receiver) = tokio::sync::watch::channel(false);
+        cancel.send_replace(true);
+
+        assert_eq!(
+            run_or_cancel(receiver, std::future::pending()).await,
+            Ok(())
+        );
+    }
 
     #[test]
     fn parses_tile_requests() {

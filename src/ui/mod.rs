@@ -365,6 +365,7 @@ fn poll_map_download(app: &mut MyApp, ctx: &egui::Context) {
     }
     if let Some(result) = finished {
         app.map_download = None;
+        app.map_download_cancel = None;
         app.map_progress = None;
         app.map_stale = crate::offline_map::is_stale();
         if let Err(error) = result {
@@ -557,8 +558,18 @@ fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
         previous.is_some_and(|previous| previous != dark)
     });
     if changed {
-        app.map_tiles = None;
+        dispose_map_tiles(&mut app.map_tiles);
     }
+}
+
+pub(crate) fn dispose_map_tiles(tiles: &mut Option<walkers::HttpTiles>) {
+    if let Some(tiles) = tiles.take() {
+        drop_on_background_thread(tiles);
+    }
+}
+
+fn drop_on_background_thread<T: Send + 'static>(value: T) {
+    std::thread::spawn(move || drop(value));
 }
 
 #[cfg(test)]
@@ -569,6 +580,28 @@ mod tests {
         app::Language,
         simulator::{SimOutputType, SimState},
     };
+
+    #[test]
+    fn background_disposal_does_not_block_the_caller() -> Result<(), Box<dyn std::error::Error>> {
+        struct BlockingDrop(std::sync::mpsc::Receiver<()>);
+        impl Drop for BlockingDrop {
+            fn drop(&mut self) {
+                self.0.recv().expect("release blocking drop");
+            }
+        }
+
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            super::drop_on_background_thread(BlockingDrop(release_rx));
+            done_tx.send(()).expect("signal disposal");
+        });
+        let finished = done_rx.recv_timeout(std::time::Duration::from_secs(2));
+        release_tx.send(())?;
+        thread.join().map_err(|_panic| "disposal thread panicked")?;
+        finished?;
+        Ok(())
+    }
 
     #[test]
     fn status_bar_handles_a_zero_width_startup_frame() {
@@ -616,8 +649,14 @@ mod tests {
         crate::ui::language::set_language(&context, Language::English);
         let mut app = MyApp {
             sim_output_type: SimOutputType::HackRf,
-            sim_iq_file_path: r"C:\captures\static.iq".to_owned(),
-            sim_portapack_c8_path: r"C:\captures\static.C8".to_owned(),
+            sim_iq_file_path: std::path::Path::new("captures")
+                .join("static.iq")
+                .display()
+                .to_string(),
+            sim_portapack_c8_path: std::path::Path::new("captures")
+                .join("static.C8")
+                .display()
+                .to_string(),
             sim_udp_addr: "127.0.0.1:4567".to_owned(),
             sim_tcp_port: 4321,
             sim_static_thread: Some(std::thread::spawn(|| {})),

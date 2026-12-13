@@ -63,7 +63,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | **Interface language** | Defaults to Russian for a Russian system locale, otherwise English. Use the **EN/RU** button in the left sidebar to change it; the choice is saved. |
 | **Portable settings** | By default, settings are stored beside the executable and existing per-user settings are migrated on first launch. Switch to per-user settings in GPS Simulator → Settings. |
 | **Initial map view** | On first launch, the app requests an approximate location from `https://ipwho.is/` to center its maps. The service receives your IP address. Simulation coordinates are not changed. If the lookup fails, it retries at the next launch. |
-| **Offline maps** | Download a global overview and regional map detail for offline use. The app shows download progress and map freshness; platform builds bundle the global overview. |
+| **Offline maps** | Download a global overview and regional map detail for offline use. The app shows download progress and map freshness; platform builds bundle the global overview. Map downloads stop when the app closes, without waiting for stalled tile requests. |
 | **Multi-constellation** | Simultaneous GPS L1 C/A and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
 | **Dynamic simulation** | Simulate a moving receiver following a pre-recorded route at a configurable speed |
 | **Static simulation** | Hold a fixed geographic position; loop indefinitely for continuous testing |
@@ -126,7 +126,8 @@ Download the latest release for your platform from the [Releases page](https://g
 | macOS (Apple Silicon) | `gui_sdr_gps_sim-macos-aarch64.tar.gz` |
 | macOS (Intel) | `gui_sdr_gps_sim-macos-x86_64.tar.gz` |
 
-Extract and run the binary. No installer required.
+Extract and run the binary. The archive includes the bundled global offline map
+overview; regional map detail is downloaded on first use. No installer required.
 
 **Linux:** install the required system libraries before running:
 ```bash
@@ -159,7 +160,8 @@ the map view (zoom ≤ 12, about 94 MB), showing progress in the status bar; a
 warning appears when the map is over 6 months old (Settings → Offline base map
 updates it). Builds (`build.ps1` / `build.sh`) download the map once into the
 repo's `map/` folder but ship only the global overview (zoom 0–4) beside the
-executable; regional detail is not bundled. The app also reads `<exe dir>/map`.
+executable; regional detail is not bundled. If the download fails, the release
+archive contains just the executable. The app also reads `<exe dir>/map`.
 The map uses a higher-contrast light/dark palette that distinguishes land,
 water, roads and boundaries more clearly. Country labels remain visible, while
 state, city and town names appear progressively as you zoom in. Road, water and
@@ -234,7 +236,7 @@ Simulates a receiver moving along a route loaded from a CSV file.
    - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or [BKG GPS stations](https://igs.bkg.bund.de/root_ftp/IGS/obs/). BKG station files may be less complete than merged files.
    - **RINEX 3 multi-GNSS** (the default) uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
    - **Sources…** changes the saved source priority separately for each format. For each UTC day, starting with today and going back up to seven days, the app tries sources in that order; it stops at the first successful download.
-   - **Update automatically** is off by default. When enabled, the app checks the selected file on launch and every five minutes while idle. It downloads using the configured format and sources only if the file is missing or its median GPS ephemeris age exceeds two hours. Updates wait for any running simulation to stop; if the data is still missing or stale, automatic download attempts are at least 15 minutes apart.
+   - **Update automatically** is off by default. When enabled, the app checks the selected file on launch and every five minutes while idle, even between download attempts. It downloads using the configured format and sources only if the file is missing or its median GPS ephemeris age exceeds two hours. Updates wait for any running simulation to stop; if the data is still missing or stale, automatic download attempts are at least 15 minutes apart.
    The format choice controls downloads only; it does not change the selected file.
 
 2. **Select a route** — either:
@@ -659,13 +661,18 @@ bash build.sh dev
 # Build a versioned release binary
 bash build.sh release
 
+# Cross-compile a versioned release binary (optional target)
+bash build.sh release x86_64-unknown-linux-gnu
+
 # Run all CI checks (format, lint, tests)
 bash check.sh
 ```
 
 On Windows, run `.\build.ps1 dev` or `.\build.ps1 release` (or choose the
 matching VS Code build task). On Linux and macOS, use `bash build.sh dev` or
-`bash build.sh release`. Each invocation updates the version before building.
+`bash build.sh release`. Add a Rust target as the second argument to
+cross-compile (for example, `.\build.ps1 release x86_64-pc-windows-msvc`).
+Each invocation updates the version before building.
 Starting from `0.2.1`, each commit advances the first three version components
 as a decimal counter (`0.2.9` becomes `0.3.0` on the next commit); the initial
 92-commit baseline yields `1.1.3`. Each versioned build increments the fourth,

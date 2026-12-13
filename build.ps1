@@ -1,9 +1,14 @@
 param(
     [ValidateSet('dev', 'release')]
-    [string]$BuildProfile = 'release'
+    [string]$BuildProfile = 'release',
+    [string]$Target
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($Target -and $Target -notmatch '^[A-Za-z0-9_-]+$') {
+    throw "Invalid Rust target: $Target"
+}
 
 Push-Location $PSScriptRoot
 try {
@@ -41,13 +46,22 @@ try {
         [System.Text.UTF8Encoding]::new($false)
     )
 
-    if ($BuildProfile -eq 'release') {
-        cargo build --release
-        $outputPath = Join-Path $PSScriptRoot 'target\release\gui_sdr_gps_sim.exe'
+    $targetArgs = @()
+    if ($Target) {
+        $targetArgs = @('--target', $Target)
+        $outputDir = Join-Path $PSScriptRoot "target\$Target"
     }
     else {
-        cargo build
-        $outputPath = Join-Path $PSScriptRoot 'target\debug\gui_sdr_gps_sim.exe'
+        $outputDir = Join-Path $PSScriptRoot 'target'
+    }
+
+    if ($BuildProfile -eq 'release') {
+        cargo build --release @targetArgs
+        $outputPath = Join-Path $outputDir 'release\gui_sdr_gps_sim.exe'
+    }
+    else {
+        cargo build @targetArgs
+        $outputPath = Join-Path $outputDir 'debug\gui_sdr_gps_sim.exe'
     }
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
@@ -86,6 +100,8 @@ try {
         if ($LASTEXITCODE -ge 8) {
             throw "Copying the offline map stamp failed (robocopy exit code $LASTEXITCODE)."
         }
+        # GitHub Actions propagates the last native command's exit code.
+        $global:LASTEXITCODE = 0
         if (Test-Path $mapOutput) {
             Remove-Item -LiteralPath $mapOutput -Recurse -Force
         }

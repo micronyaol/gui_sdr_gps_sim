@@ -425,6 +425,8 @@ pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{SimOutputType, egui, show_output_summary};
     use crate::{MyApp, app::Language, ui::language::set_language};
 
@@ -433,7 +435,8 @@ mod tests {
         let context = egui::Context::default();
         let mut app = MyApp {
             sim_center_freq: 1_575_420_000,
-            sim_iq_file_path: r"C:\captures\test.iq".to_owned(),
+            sim_iq_file_path: Path::new("captures").join("test.iq").display().to_string(),
+            sim_portapack_c8_path: Path::new("captures").join("test.C8").display().to_string(),
             sim_udp_addr: "192.0.2.1:4567".to_owned(),
             sim_tcp_port: 4321,
             ..MyApp::default()
@@ -442,7 +445,7 @@ mod tests {
         for (output_type, expected) in [
             (SimOutputType::HackRf, "Output: HackRF"),
             (SimOutputType::IqFile, "Output: IQ file · test.iq"),
-            (SimOutputType::PortaPackC8, "Output: PortaPack C8 · gps.C8"),
+            (SimOutputType::PortaPackC8, "Output: PortaPack C8 · test.C8"),
             (SimOutputType::Udp, "Output: UDP · 192.0.2.1:4567"),
             (SimOutputType::Tcp, "Output: TCP server · port 4321"),
             (SimOutputType::Null, "Output: Null · samples discarded"),
@@ -454,10 +457,12 @@ mod tests {
                     show_output_summary(ui, &app);
                 });
             });
-            assert!(output.shapes.iter().any(|shape| {
-                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == expected
-                    || text.galley.text().starts_with(expected))
-            }));
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().starts_with(expected))
+                }),
+                "missing output summary: {expected}"
+            );
         }
     }
 }

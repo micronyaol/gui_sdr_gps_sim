@@ -39,6 +39,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build scripts derive the version from the full commit history
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.88
@@ -57,23 +59,36 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Build Windows release
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: .\build.ps1 release ${{ matrix.target }}
+
+      - name: Build Unix release
+        if: matrix.os != 'windows-latest'
+        run: bash build.sh release ${{ matrix.target }}
 
       - name: Package (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          Compress-Archive `
-            -Path "target\${{ matrix.target }}\release\${{ matrix.binary }}" `
-            -DestinationPath "${{ matrix.archive }}"
+          $releaseDir = "target\${{ matrix.target }}\release"
+          $paths = @(Join-Path $releaseDir "${{ matrix.binary }}")
+          $map = Join-Path $releaseDir "map"
+          if (Test-Path -LiteralPath $map -PathType Container) {
+            $paths += $map
+          }
+          Compress-Archive -LiteralPath $paths -DestinationPath "${{ matrix.archive }}"
 
       - name: Package (Unix)
         if: matrix.os != 'windows-latest'
         run: |
-          tar czf "${{ matrix.archive }}" \
-            -C "target/${{ matrix.target }}/release" \
-            "${{ matrix.binary }}"
+          release_dir="target/${{ matrix.target }}/release"
+          set -- "${{ matrix.binary }}"
+          if [ -d "$release_dir/map" ]; then
+            set -- "$@" map
+          fi
+          tar czf "${{ matrix.archive }}" -C "$release_dir" "$@"
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2

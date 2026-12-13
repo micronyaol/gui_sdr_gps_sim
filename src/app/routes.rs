@@ -96,7 +96,7 @@ impl MyApp {
         let profile = self.brouter_profile.clone();
         self.status = AppStatus::Working;
         let tx = self.result_tx.clone();
-        self.rt.spawn(async move {
+        self.runtime().spawn(async move {
             let result = run_pipeline(route_points, velocity, route_name, profile).await;
             tx.send(result).ok();
         });
@@ -160,7 +160,7 @@ impl MyApp {
 
         self.status = AppStatus::Working;
         let tx = self.result_tx.clone();
-        self.rt.spawn(async move {
+        self.runtime().spawn(async move {
             let result = crate::route::run_pipeline_from_geojson(path, velocity, route_name).await;
             tx.send(result).ok();
         });
@@ -177,7 +177,7 @@ impl MyApp {
         };
         self.status = AppStatus::Working;
         let tx = self.result_tx.clone();
-        self.rt.spawn(async move {
+        self.runtime().spawn(async move {
             let result = crate::route::run_pipeline_from_geojson(path, velocity, route_name).await;
             tx.send(result).ok();
         });

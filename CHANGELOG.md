@@ -17,10 +17,16 @@ suffix is build metadata, not a separate feature release.
 ### Added
 
 - **RINEX Updates** can automatically download navigation data when the selected
-  file is missing or out of date. Automatic updates are off by default.
+  file is missing or out of date, and rechecks the selected file between download
+  attempts. Automatic updates are off by default.
 
 ### Changed
 
+- Closing the app now cancels an in-progress offline-map download instead of
+  leaving its worker running on a slow or unavailable network.
+- Closing the app no longer waits for stalled map tile or background runtime
+  work, and requests any running simulation to stop.
+- Release archives now include the global offline map overview when available.
 - The simulator start time now defaults to the current UTC time; clearing the
   field still uses the first epoch in the RINEX file.
 - Static simulation loops now default to 900 seconds per pass.

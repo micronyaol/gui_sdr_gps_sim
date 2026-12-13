@@ -210,7 +210,7 @@ pub struct MyApp {
     pub status: AppStatus,
     /// Tokio runtime used to spawn the pipeline task (not persisted).
     #[serde(skip)]
-    pub rt: tokio::runtime::Runtime,
+    pub rt: Option<tokio::runtime::Runtime>,
     /// Receives the pipeline result from the background task (not persisted).
     #[serde(skip)]
     pub result_rx: mpsc::Receiver<Result<usize, String>>,
@@ -367,6 +367,10 @@ pub struct MyApp {
     /// Receives progress of a background offline-map download (not persisted).
     #[serde(skip)]
     pub(crate) map_download: Option<mpsc::Receiver<crate::offline_map::MapDownloadEvent>>,
+
+    /// Cancels a background offline-map download when the app exits (not persisted).
+    #[serde(skip)]
+    pub(crate) map_download_cancel: Option<tokio::sync::watch::Sender<bool>>,
 
     /// Fraction of offline-map tiles downloaded (not persisted).
     #[serde(skip)]
@@ -606,7 +610,7 @@ impl Default for MyApp {
             wp_map_clicked: None,
             wp_selected_row: None,
             status: AppStatus::Idle,
-            rt: tokio::runtime::Runtime::new().expect("Failed to create Tokio runtime"),
+            rt: Some(tokio::runtime::Runtime::new().expect("Failed to create Tokio runtime")),
             result_rx,
             result_tx,
             sim_tab: SimTab::Dynamic,
@@ -656,6 +660,7 @@ impl Default for MyApp {
             sim_rinex_dl_error: None,
             sim_rinex_progress: None,
             map_download: None,
+            map_download_cancel: None,
             map_progress: None,
             map_error: None,
             map_stale: false,
@@ -723,6 +728,10 @@ impl Default for MyApp {
 }
 
 impl MyApp {
+    fn runtime(&self) -> &tokio::runtime::Runtime {
+        self.rt.as_ref().expect("runtime is available until exit")
+    }
+
     /// Sample rate used for a simulation run: the Auto rate (3 MHz GPS-only,
     /// 5 MHz with Galileo) or the manually selected rate.
     pub fn effective_sample_rate(&self) -> usize {
@@ -772,7 +781,7 @@ impl MyApp {
             app.initialize_world_map_view();
             let (tx, rx) = mpsc::channel();
             let ctx = cc.egui_ctx.clone();
-            app.rt.spawn(async move {
+            app.runtime().spawn(async move {
                 let result = lookup_ip_location().await;
                 if tx.send(result).is_ok() {
                     ctx.request_repaint();
@@ -816,9 +825,9 @@ impl MyApp {
         };
         self.map_error = None;
         self.map_progress = None;
-        self.map_download = Some(crate::offline_map::start_download(
-            center, refresh, automatic,
-        ));
+        let (download, cancel) = crate::offline_map::start_download(center, refresh, automatic);
+        self.map_download = Some(download);
+        self.map_download_cancel = Some(cancel);
     }
 
     pub(crate) fn initialize_world_map_view(&mut self) {
@@ -944,6 +953,20 @@ impl eframe::App for MyApp {
     /// Auto-saves waypoints to `waypoint.json` on exit, but only if the
     /// `ManageWaypoints` page was visited this session (guarded by `waypoints_loaded`).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(cancel) = self.map_download_cancel.take() {
+            cancel.send_replace(true);
+        }
+        for stop in [
+            &self.sim_stop_flag,
+            &self.sim_static_stop_flag,
+            &self.sim_interactive_stop_flag,
+        ] {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        crate::ui::dispose_map_tiles(&mut self.map_tiles);
+        if let Some(runtime) = self.rt.take() {
+            runtime.shutdown_background();
+        }
         if self.waypoints_loaded {
             self.save_waypoints();
         }
@@ -962,20 +985,67 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn rinex_auto_update_skips_download_for_fresh_data_and_rechecks_it()
+    fn shutdown_stops_simulations_and_does_not_wait_for_blocking_runtime_tasks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = MyApp::default();
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        app.runtime().spawn_blocking(move || {
+            started_tx.send(()).expect("signal start");
+            release_rx.recv().expect("release blocking task");
+        });
+        started_rx.recv_timeout(Duration::from_secs(5))?;
+
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let stop_flags = [
+            app.sim_stop_flag.clone(),
+            app.sim_static_stop_flag.clone(),
+            app.sim_interactive_stop_flag.clone(),
+        ];
+        let thread = std::thread::spawn(move || {
+            eframe::App::on_exit(&mut app, None);
+            done_tx.send(()).expect("signal shutdown");
+        });
+        let finished = done_rx.recv_timeout(Duration::from_secs(2));
+        release_tx.send(())?;
+        thread.join().map_err(|_panic| "shutdown thread panicked")?;
+        finished?;
+        assert!(
+            stop_flags
+                .iter()
+                .all(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rinex_auto_update_rechecks_selected_file_even_during_download_backoff()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("navigation.rnx");
-        let mut data = format!(
+        let header = format!(
             "{:<60}RINEX VERSION / TYPE\n{:60}END OF HEADER\nG01 2020 01 01 00 00 00\n",
             "     3.04           N: GNSS NAV DATA    M", ""
         );
-        data.push_str(&format!("    {:19.12E}{:19.12E}\n", 0.0, 0.0).repeat(7));
-        std::fs::write(&path, data)?;
+        let write_nav = |toe: crate::gps_sim::types::GpsTime| {
+            let mut fields = [0.0; 28];
+            fields[8] = toe.sec;
+            fields[18] = f64::from(toe.week);
+            let mut data = header.clone();
+            for row in fields.chunks_exact(4) {
+                data.push_str("    ");
+                for field in row {
+                    data.push_str(&format!("{field:19.12E}"));
+                }
+                data.push('\n');
+            }
+            std::fs::write(&path, data)
+        };
+        write_nav(crate::gps_sim::types::GpsTime { week: 0, sec: 0.0 })?;
         let now = Instant::now();
         let mut app = MyApp {
             sim_rinex_auto_update: true,
-            sim_rinex_path: Some(path),
+            sim_rinex_path: Some(path.clone()),
             sim_rinex_stale: Some(false),
             sim_rinex_last_check: Some(now),
             sim_rinex_multi_sources: Vec::new(),
@@ -1011,6 +1081,26 @@ mod tests {
                 initialize_constellations: false,
             }
         ));
+        write_nav(crate::gps_sim::current_gps_time())?;
+        assert_eq!(
+            app.poll_rinex_auto_update(now + Duration::from_secs(599)),
+            Some(Duration::from_secs(1))
+        );
+        app.poll_rinex_auto_update(now + Duration::from_secs(600));
+        let selection = app
+            .sim_rinex_analysis
+            .take()
+            .ok_or("stale file was not rechecked during download backoff")?
+            .recv_timeout(Duration::from_secs(10))?
+            .map_err(std::io::Error::other)?;
+        assert_eq!(selection.path, path);
+        assert!(!selection.stale);
+        app.apply_rinex_selection(selection);
+        assert_eq!(
+            app.poll_rinex_auto_update(now + Duration::from_secs(600)),
+            Some(Duration::from_secs(300))
+        );
+        assert!(app.sim_rinex_download.is_none());
         Ok(())
     }
 
