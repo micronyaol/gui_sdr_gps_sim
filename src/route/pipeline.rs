@@ -1,6 +1,6 @@
 //! Async pipeline that fetches a route, segments it, and writes the output CSV.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{brouter::get_brouter_route, segment::segmentize};
 use crate::geo::write_transmit_points_to_csv;
@@ -36,11 +36,7 @@ pub async fn run_pipeline(
     let count = all_points.len();
 
     let out_dir = crate::paths::route_dir()?;
-    let csv_path = out_dir.join(format!("{route_name}.csv"));
-    write_transmit_points_to_csv(&all_points, &csv_path).map_err(|e| e.to_string())?;
-
-    let geojson_path = out_dir.join(format!("{route_name}.geojson"));
-    std::fs::write(&geojson_path, geojson_text).map_err(|e| e.to_string())?;
+    write_route_outputs(&out_dir, &route_name, &all_points, &geojson_text)?;
 
     Ok(count)
 }
@@ -137,11 +133,83 @@ pub async fn run_pipeline_from_geojson(
     let count = all_points.len();
 
     let out_dir = crate::paths::route_dir()?;
-    let csv_path = out_dir.join(format!("{route_name}.csv"));
-    write_transmit_points_to_csv(&all_points, &csv_path).map_err(|e| e.to_string())?;
-
-    let geojson_path = out_dir.join(format!("{route_name}.geojson"));
-    std::fs::write(&geojson_path, &text).map_err(|e| e.to_string())?;
+    write_route_outputs(&out_dir, &route_name, &all_points, &text)?;
 
     Ok(count)
+}
+
+fn write_route_outputs(
+    out_dir: &Path,
+    route_name: &str,
+    points: &[[f64; 3]],
+    geojson_text: &str,
+) -> Result<(), String> {
+    let csv_path = out_dir.join(format!("{route_name}.csv"));
+    write_transmit_points_to_csv(points, &csv_path).map_err(|e| e.to_string())?;
+
+    let geojson_path = out_dir.join(format!("{route_name}.geojson"));
+    std::fs::write(&geojson_path, geojson_text).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{run_pipeline_from_geojson, write_route_outputs};
+
+    #[tokio::test]
+    async fn geojson_pipeline_reports_read_and_parse_errors() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let missing = dir.path().join("missing.geojson");
+        let read_error = run_pipeline_from_geojson(missing, 3.0, "route".to_owned())
+            .await
+            .expect_err("missing source should fail");
+        assert!(read_error.starts_with("Read '"));
+
+        let malformed = dir.path().join("malformed.geojson");
+        std::fs::write(&malformed, "{").expect("write malformed GeoJSON");
+        let parse_error = run_pipeline_from_geojson(malformed, 3.0, "route".to_owned())
+            .await
+            .expect_err("malformed source should fail");
+        assert!(parse_error.starts_with("Parse GeoJSON:"));
+    }
+
+    #[tokio::test]
+    async fn geojson_pipeline_reports_missing_or_incomplete_coordinates() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("route.geojson");
+        std::fs::write(&path, "{}").expect("write GeoJSON without coordinates");
+        let missing_error = run_pipeline_from_geojson(path.clone(), 3.0, "route".to_owned())
+            .await
+            .expect_err("missing coordinates should fail");
+        assert_eq!(missing_error, "No coordinate data found in GeoJSON.");
+
+        std::fs::write(&path, r#"{"coordinates":[[4.0]]}"#).expect("write incomplete coordinates");
+        let coordinate_error = run_pipeline_from_geojson(path, 3.0, "route".to_owned())
+            .await
+            .expect_err("incomplete coordinate should fail");
+        assert_eq!(coordinate_error, "Coordinate missing latitude.");
+    }
+
+    #[test]
+    fn route_outputs_write_csv_and_preserve_geojson() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let geojson = r#"{"type":"LineString","coordinates":[[0,0,0]]}"#;
+
+        write_route_outputs(dir.path(), "sample", &[[0.0, 0.0, 0.0]], geojson)
+            .expect("write route outputs");
+
+        let csv = std::fs::read_to_string(dir.path().join("sample.csv")).expect("read CSV");
+        assert!(csv.starts_with("0.0,6378137.000000,0.000000,0.000000"));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("sample.geojson")).expect("read GeoJSON"),
+            geojson
+        );
+    }
+
+    #[test]
+    fn route_output_errors_are_returned() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let missing = dir.path().join("missing");
+
+        assert!(write_route_outputs(&missing, "sample", &[], "{}").is_err());
+    }
 }

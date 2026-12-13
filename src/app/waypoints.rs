@@ -54,3 +54,64 @@ impl MyApp {
         self.waypoints.remove(index);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::MyApp;
+    use crate::waypoint::Waypoint;
+
+    #[test]
+    fn editing_a_waypoint_copies_its_values_into_the_form() {
+        let mut app = MyApp::default();
+        app.waypoints.push(Waypoint {
+            lat: 52.1,
+            lon: 4.3,
+            name: "Home".to_owned(),
+            location: "Amsterdam".to_owned(),
+            category: "Personal".to_owned(),
+        });
+
+        app.edit_waypoint(0);
+
+        assert_eq!(app.editing_index, Some(0));
+        assert_eq!(app.new_waypoint.name, "Home");
+        assert_eq!(app.new_waypoint_coords, "52.1, 4.3");
+        assert!(app.new_waypoint_coord_error.is_none());
+    }
+
+    #[test]
+    fn editing_the_same_waypoint_again_cancels_the_edit() {
+        let mut app = MyApp::default();
+        app.waypoints.push(Waypoint::default());
+        app.edit_waypoint(0);
+
+        app.edit_waypoint(0);
+
+        assert!(app.editing_index.is_none());
+    }
+
+    #[test]
+    fn deleting_a_waypoint_removes_only_that_entry() {
+        let mut app = MyApp {
+            waypoints: vec![
+                Waypoint {
+                    name: "First".to_owned(),
+                    ..Waypoint::default()
+                },
+                Waypoint {
+                    name: "Second".to_owned(),
+                    ..Waypoint::default()
+                },
+            ],
+            ..MyApp::default()
+        };
+
+        app.delete_waypoint(0);
+
+        assert_eq!(app.waypoints.len(), 1);
+        assert_eq!(
+            app.waypoints.first().expect("remaining waypoint").name,
+            "Second"
+        );
+    }
+}

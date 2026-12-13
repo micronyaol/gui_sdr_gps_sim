@@ -24,3 +24,7 @@ tx_log.txt
 
 # Python bytecode from the gnuradio analysis scripts
 __pycache__/
+
+# Local agent permissions and generated assistant memory
+/.claude/settings.local.json
+/.github/copilot-memories.jsonl

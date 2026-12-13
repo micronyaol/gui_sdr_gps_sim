@@ -475,3 +475,128 @@ fn parse_start_time(s: &Option<String>) -> crate::gps_sim::StartTime {
         sec,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{finish_status, handle_event};
+    use crate::{
+        gps_sim::{Constellation, SimError, SimEvent},
+        simulator::{SimState, SimStatus},
+    };
+    use std::sync::{Arc, Mutex, atomic::AtomicBool};
+
+    #[test]
+    fn successful_completion_maps_to_done_or_stopped() {
+        let running_stop = Arc::new(AtomicBool::new(false));
+        assert!(finish_status(Ok(()), &running_stop).0 == SimStatus::Done);
+
+        let requested_stop = Arc::new(AtomicBool::new(true));
+        assert!(finish_status(Ok(()), &requested_stop).0 == SimStatus::Stopped);
+    }
+
+    #[test]
+    fn abort_errors_are_reported_as_stopped() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (status, error) = finish_status(Err(SimError::Aborted), &stop);
+
+        assert!(status == SimStatus::Stopped);
+        assert!(error.is_none());
+    }
+
+    #[test]
+    fn simulation_errors_preserve_the_diagnostic() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (status, error) = finish_status(Err(SimError::Config("bad setting".to_owned())), &stop);
+
+        assert!(status == SimStatus::Error);
+        assert_eq!(error.as_deref(), Some("Configuration error: bad setting"));
+    }
+
+    #[test]
+    fn simulation_events_update_state_and_completion_status() {
+        let state = Arc::new(Mutex::new(SimState {
+            status: SimStatus::Running,
+            ..SimState::default()
+        }));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        handle_event(
+            &SimEvent::Progress {
+                current_step: 4,
+                total_steps: 20,
+                bytes_sent: 512,
+            },
+            &state,
+            &stop,
+        );
+        handle_event(
+            &SimEvent::Position {
+                lat_deg: 52.0,
+                lon_deg: 4.0,
+                height_m: 12.0,
+            },
+            &state,
+            &stop,
+        );
+        handle_event(
+            &SimEvent::Satellite {
+                prn: 7,
+                constellation: Constellation::Gps,
+                az_deg: 90.0,
+                el_deg: 45.0,
+                active: true,
+            },
+            &state,
+            &stop,
+        );
+
+        {
+            let snapshot = state.lock().expect("simulation state");
+            assert_eq!(snapshot.current_step, 4);
+            assert_eq!(snapshot.total_steps, 20);
+            assert_eq!(snapshot.bytes_sent, 512);
+            assert_eq!(snapshot.lat_deg, 52.0);
+            assert_eq!(snapshot.lon_deg, 4.0);
+            assert_eq!(snapshot.height_m, 12.0);
+            assert_eq!(snapshot.satellites.len(), 1);
+            assert_eq!(snapshot.satellites.first().expect("satellite").prn, 7);
+        }
+
+        handle_event(
+            &SimEvent::Position {
+                lat_deg: 53.0,
+                lon_deg: 5.0,
+                height_m: 13.0,
+            },
+            &state,
+            &stop,
+        );
+        handle_event(&SimEvent::Done, &state, &stop);
+
+        let snapshot = state.lock().expect("simulation state");
+        assert!(snapshot.status == SimStatus::Done);
+        assert_eq!(snapshot.lat_deg, 53.0);
+        assert!(snapshot.satellites.is_empty());
+    }
+
+    #[test]
+    fn stop_request_ignores_later_worker_events() {
+        let state = Arc::new(Mutex::new(SimState::default()));
+        let stop = Arc::new(AtomicBool::new(true));
+
+        handle_event(
+            &SimEvent::Progress {
+                current_step: 4,
+                total_steps: 20,
+                bytes_sent: 512,
+            },
+            &state,
+            &stop,
+        );
+
+        let snapshot = state.lock().expect("simulation state");
+        assert_eq!(snapshot.current_step, 0);
+        assert_eq!(snapshot.total_steps, 0);
+        assert_eq!(snapshot.bytes_sent, 0);
+    }
+}

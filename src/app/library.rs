@@ -235,3 +235,44 @@ impl MyApp {
         self.lib_edit_entry_idx = None;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::MyApp;
+    use crate::{app::RouteSource, library::RouteEntry};
+
+    #[test]
+    fn opening_an_edit_copies_route_data_and_clears_edit_state() {
+        let mut app = MyApp::default();
+        app.library.push(RouteEntry {
+            name: "City loop".to_owned(),
+            distance_m: 1_000.0,
+            duration_s: 200.0,
+            velocity_kmh: 18.0,
+        });
+        app.lib_edit_entry_idx = Some(0);
+        app.lib_edit_points.push(walkers::lat_lon(52.0, 4.0));
+
+        app.open_lib_edit_in_draw_route();
+
+        assert_eq!(app.route_name, "City loop");
+        assert_eq!(app.velocity, "18.0");
+        assert_eq!(app.route_source, RouteSource::DrawImport);
+        assert_eq!(app.draw_route_points.len(), 1);
+        assert!(app.lib_edit_entry_idx.is_none());
+        assert!(app.draw_route_status.is_none());
+    }
+
+    #[test]
+    fn opening_an_edit_without_a_selected_entry_does_nothing() {
+        let mut app = MyApp {
+            route_name: "unchanged".to_owned(),
+            ..MyApp::default()
+        };
+
+        app.open_lib_edit_in_draw_route();
+
+        assert_eq!(app.route_name, "unchanged");
+        assert!(app.draw_route_points.is_empty());
+    }
+}

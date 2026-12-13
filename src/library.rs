@@ -174,7 +174,7 @@ fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::distance_from_geojson;
+    use super::{RouteEntry, distance_from_geojson, load_library, save_library, scan_new_routes};
 
     #[test]
     fn reads_brouter_track_length() {
@@ -190,5 +190,82 @@ mod tests {
         });
 
         assert_eq!(distance_from_geojson(&geojson), 1817.0);
+    }
+
+    #[test]
+    fn library_entries_round_trip_through_json() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("library.json");
+        let entries = vec![RouteEntry {
+            name: "loop".to_owned(),
+            distance_m: 100.0,
+            duration_s: 10.0,
+            velocity_kmh: 36.0,
+        }];
+
+        save_library(&path, &entries);
+
+        let loaded = load_library(&path);
+        assert_eq!(loaded.len(), 1);
+        let entry = loaded.first().expect("saved entry");
+        assert_eq!(entry.name, "loop");
+        assert_eq!(entry.distance_m, 100.0);
+        assert_eq!(entry.duration_s, 10.0);
+        assert_eq!(entry.velocity_kmh, 36.0);
+    }
+
+    #[test]
+    fn missing_or_invalid_library_files_load_as_empty() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let path = dir.path().join("library.json");
+        assert!(load_library(&path).is_empty());
+
+        std::fs::write(&path, "{").expect("write invalid JSON");
+        assert!(load_library(&path).is_empty());
+    }
+
+    #[test]
+    fn route_scan_calculates_metadata_and_skips_existing_entries() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        std::fs::write(dir.path().join("loop.csv"), "point 1\npoint 2\n\n")
+            .expect("write route CSV");
+        std::fs::write(
+            dir.path().join("loop.geojson"),
+            r#"{"features":[{"properties":{"track-length":"100"}}]}"#,
+        )
+        .expect("write route GeoJSON");
+        std::fs::write(dir.path().join("notes.txt"), "not a route").expect("write unrelated file");
+
+        let entries = scan_new_routes(dir.path(), &[]);
+
+        assert_eq!(entries.len(), 1);
+        let entry = entries.first().expect("scanned route");
+        assert_eq!(entry.name, "loop");
+        assert_eq!(entry.distance_m, 100.0);
+        assert_eq!(entry.duration_s, 0.2);
+        assert_eq!(entry.velocity_kmh, 1_800.0);
+
+        let existing = vec![RouteEntry {
+            name: "loop".to_owned(),
+            ..RouteEntry::default()
+        }];
+        assert!(scan_new_routes(dir.path(), &existing).is_empty());
+    }
+
+    #[test]
+    fn route_scan_uses_geometry_when_distance_metadata_is_missing() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        std::fs::write(dir.path().join("track.csv"), "one\n").expect("write route CSV");
+        std::fs::write(
+            dir.path().join("track.geojson"),
+            r#"{"geometry":{"coordinates":[[0,0],[0.001,0]]}}"#,
+        )
+        .expect("write route GeoJSON");
+
+        let entries = scan_new_routes(dir.path(), &[]);
+
+        let entry = entries.first().expect("scanned route");
+        assert!(entry.distance_m > 100.0 && entry.distance_m < 120.0);
+        assert!(entry.velocity_kmh > 0.0);
     }
 }

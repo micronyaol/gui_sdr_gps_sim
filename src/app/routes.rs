@@ -183,3 +183,87 @@ impl MyApp {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::MyApp;
+    use crate::app::{AppStatus, Language, RouteSource};
+
+    fn error_text(app: &MyApp) -> &str {
+        let AppStatus::Error(error) = &app.status else {
+            panic!("route generation should report an error");
+        };
+        error.text(Language::English)
+    }
+
+    #[test]
+    fn generate_rejects_an_empty_route_name() {
+        let mut app = MyApp {
+            route_name: "  ".to_owned(),
+            ..MyApp::default()
+        };
+
+        app.generate();
+
+        assert_eq!(error_text(&app), "Route name must not be empty.");
+    }
+
+    #[test]
+    fn brouter_generation_reports_invalid_start_coordinates() {
+        let mut app = MyApp {
+            route_name: "test".to_owned(),
+            start: crate::waypoint::WaypointEntry {
+                text: "not coordinates".to_owned(),
+            },
+            ..MyApp::default()
+        };
+
+        app.generate();
+
+        assert!(error_text(&app).starts_with("Start:"));
+    }
+
+    #[test]
+    fn brouter_generation_identifies_invalid_via_points() {
+        let mut app = MyApp {
+            route_name: "test".to_owned(),
+            start: crate::waypoint::WaypointEntry {
+                text: "52.0, 4.0".to_owned(),
+            },
+            viapoints: vec![crate::waypoint::WaypointEntry {
+                text: "invalid".to_owned(),
+            }],
+            ..MyApp::default()
+        };
+
+        app.generate();
+
+        assert!(error_text(&app).starts_with("Via 1:"));
+    }
+
+    #[test]
+    fn geojson_generation_requires_a_selected_file() {
+        let mut app = MyApp {
+            route_name: "test".to_owned(),
+            route_source: RouteSource::GeoJsonFile,
+            ..MyApp::default()
+        };
+
+        app.generate();
+
+        assert_eq!(error_text(&app), "No GeoJSON file selected.");
+    }
+
+    #[test]
+    fn drawn_route_generation_requires_two_points() {
+        let mut app = MyApp {
+            route_name: "test".to_owned(),
+            route_source: RouteSource::DrawImport,
+            ..MyApp::default()
+        };
+
+        app.generate();
+
+        assert_eq!(error_text(&app), "Draw at least 2 points on the map first.");
+    }
+}
