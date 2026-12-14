@@ -2,6 +2,8 @@
 
 use geo::{Distance as _, Geodesic, InterpolatePoint as _, Point};
 
+const MAX_TRANSMIT_POINTS: usize = 5_000_000;
+
 /// A processed route segment with pre-computed GPS transmit positions.
 ///
 /// Each segment spans two consecutive route coordinates. Transmit points
@@ -39,21 +41,43 @@ pub struct Segment {
 /// effective speed to be much higher than configured.
 ///
 /// Returns an empty `Vec` when fewer than two coordinate points are supplied.
+///
+/// # Errors
+/// Returns an error when the speed cannot produce a positive finite step or the
+/// route exceeds five million transmit points.
+pub fn segmentize(
+    lon: &[f64],
+    lat: &[f64],
+    ele: &[f64],
+    segment_velocity: f64,
+) -> Result<Vec<Segment>, String> {
+    segmentize_with_limit(lon, lat, ele, segment_velocity, MAX_TRANSMIT_POINTS)
+}
+
 #[expect(
     clippy::indexing_slicing,
     reason = "loop bounds guarantee all accesses are within range"
 )]
-pub fn segmentize(lon: &[f64], lat: &[f64], ele: &[f64], segment_velocity: f64) -> Vec<Segment> {
-    if lon.len() < 2 || lat.len() < 2 || ele.len() < 2 {
-        return Vec::new();
+fn segmentize_with_limit(
+    lon: &[f64],
+    lat: &[f64],
+    ele: &[f64],
+    segment_velocity: f64,
+    max_points: usize,
+) -> Result<Vec<Segment>, String> {
+    let step = segment_velocity / 36.0;
+    if !step.is_finite() || step <= 0.0 {
+        return Err("Route velocity must be a positive finite number.".to_owned());
     }
-
-    let step = segment_velocity / 36.0; // metres per transmit point (= 0.1 s at this speed)
+    if lon.len() < 2 || lat.len() < 2 || ele.len() < 2 {
+        return Ok(Vec::new());
+    }
 
     // Metres already consumed into the current step at the start of each segment.
     // Carried over from the previous segment so that the 0.1 s cadence is
     // continuous across segment boundaries.
     let mut carry = 0.0_f64;
+    let mut total_points = 0usize;
 
     let mut segments = Vec::with_capacity(lon.len() - 1);
 
@@ -68,10 +92,23 @@ pub fn segmentize(lon: &[f64], lat: &[f64], ele: &[f64], segment_velocity: f64) 
         let transmit_points: Vec<[f64; 3]> = if distance > 0.0 {
             let mut pts = Vec::new();
             let mut d = step - carry;
+            if d <= distance
+                && ((distance - d) / step).floor() >= (max_points - total_points) as f64
+            {
+                return Err(format!(
+                    "Route exceeds the limit of {max_points} transmit points; increase the speed or shorten the route."
+                ));
+            }
             while d <= distance {
+                if total_points == max_points {
+                    return Err(format!(
+                        "Route exceeds the limit of {max_points} transmit points; increase the speed or shorten the route."
+                    ));
+                }
                 let fraction = (d / distance).clamp(0.0, 1.0);
                 let pt = Geodesic.point_at_ratio_between(start, end, fraction);
                 pts.push([pt.x(), pt.y(), avg_elevation]);
+                total_points += 1;
                 d += step;
             }
             pts
@@ -95,16 +132,20 @@ pub fn segmentize(lon: &[f64], lat: &[f64], ele: &[f64], segment_velocity: f64) 
         });
     }
 
-    segments
+    Ok(segments)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::segmentize;
+    use super::{segmentize, segmentize_with_limit};
 
     #[test]
     fn fewer_than_two_points_produces_no_segments() {
-        assert!(segmentize(&[4.0], &[52.0], &[10.0], 36.0).is_empty());
+        assert!(
+            segmentize(&[4.0], &[52.0], &[10.0], 36.0)
+                .expect("valid speed")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -113,7 +154,7 @@ mod tests {
         let lat = [0.0, 0.0, 0.0];
         let ele = [0.0, 10.0, 20.0];
 
-        let segments = segmentize(&lon, &lat, &ele, 36.0);
+        let segments = segmentize(&lon, &lat, &ele, 36.0).expect("valid speed");
 
         assert_eq!(segments.len(), 2);
         assert!(
@@ -131,7 +172,8 @@ mod tests {
 
     #[test]
     fn segment_metadata_reports_velocity_in_metres_per_second() {
-        let segments = segmentize(&[0.0, 0.001], &[0.0, 0.0], &[10.0, 20.0], 36.0);
+        let segments =
+            segmentize(&[0.0, 0.001], &[0.0, 0.0], &[10.0, 20.0], 36.0).expect("valid speed");
 
         assert_eq!(segments.len(), 1);
         let segment = segments.first().expect("one segment");
@@ -139,5 +181,29 @@ mod tests {
         assert_eq!(segment.transmit_point_distance, 1.0);
         assert_eq!(segment.start_elevation, 10.0);
         assert_eq!(segment.end_elevation, 20.0);
+    }
+
+    #[test]
+    fn invalid_velocity_is_rejected() {
+        for velocity in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MIN_POSITIVE / 1e15] {
+            assert!(segmentize(&[0.0, 1.0], &[0.0, 0.0], &[0.0, 0.0], velocity).is_err());
+        }
+    }
+
+    #[test]
+    fn limits_points_across_all_segments_before_allocating() {
+        assert!(segmentize(&[0.0, 0.01], &[0.0, 0.0], &[0.0, 0.0], 0.0001).is_err());
+        let lon = [0.0, 0.00001, 0.00002];
+        let lat = [0.0, 0.0, 0.0];
+        let ele = [0.0, 0.0, 0.0];
+        assert!(segmentize_with_limit(&lon, &lat, &ele, 36.0, 1).is_err());
+        let segments = segmentize_with_limit(&lon, &lat, &ele, 36.0, 2).expect("two points");
+        assert_eq!(
+            segments
+                .iter()
+                .map(|s| s.transmit_points.len())
+                .sum::<usize>(),
+            2
+        );
     }
 }

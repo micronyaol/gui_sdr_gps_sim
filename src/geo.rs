@@ -2,6 +2,12 @@
 
 use std::{fs::File, io::Write as _, path::Path};
 
+pub(crate) fn parse_lat_lon(lat: &str, lon: &str) -> Option<(f64, f64)> {
+    let lat: f64 = lat.trim().parse().ok()?;
+    let lon: f64 = lon.trim().parse().ok()?;
+    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
+}
+
 /// Parses a comma-separated string of `f64` values.
 ///
 /// # Errors
@@ -56,8 +62,16 @@ pub fn write_transmit_points_to_csv(
 
 #[cfg(test)]
 mod tests {
-    use super::{lla_to_ecef, parse_coords, write_transmit_points_to_csv};
+    use super::{lla_to_ecef, parse_coords, parse_lat_lon, write_transmit_points_to_csv};
     use approx::assert_abs_diff_eq;
+
+    #[test]
+    fn latitude_and_longitude_must_be_finite_and_in_range() {
+        assert_eq!(parse_lat_lon("-90", "180"), Some((-90.0, 180.0)));
+        for (lat, lon) in [("91", "0"), ("0", "-181"), ("NaN", "0"), ("0", "inf")] {
+            assert!(parse_lat_lon(lat, lon).is_none());
+        }
+    }
 
     #[test]
     fn parses_and_trims_comma_separated_coordinates() {

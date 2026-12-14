@@ -15,6 +15,12 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history and detailed fixes.
 
 > **Legal notice:** Transmitting GPS signals without authorisation is regulated or prohibited in most jurisdictions and can interfere with safety-critical systems. Only use this software in a properly shielded enclosure or with the appropriate regulatory licences. The authors accept no liability for misuse.
 
+Route speed must be a positive finite number, and route names must be file names
+without path separators. Static and interactive coordinates must be within
+latitude ±90° and longitude ±180°; altitude must be finite.
+Routes are limited to 5,000,000 transmit points; increase the speed or shorten
+the route if this limit is exceeded.
+
 ---
 
 ## Why this project exists

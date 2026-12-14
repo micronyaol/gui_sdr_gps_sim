@@ -22,11 +22,12 @@ pub async fn run_pipeline(
     route_name: String,
     profile: String,
 ) -> Result<usize, String> {
+    validate_route_name(&route_name)?;
     let (lon, lat, ele, geojson_text) = get_brouter_route(route_points, &profile)
         .await
         .map_err(|e| e.to_string())?;
 
-    let segments = segmentize(&lon, &lat, &ele, velocity);
+    let segments = segmentize(&lon, &lat, &ele, velocity)?;
 
     let all_points: Vec<[f64; 3]> = segments
         .iter()
@@ -62,6 +63,7 @@ pub async fn run_pipeline_from_geojson(
     velocity: f64,
     route_name: String,
 ) -> Result<usize, String> {
+    validate_route_name(&route_name)?;
     let text =
         std::fs::read_to_string(&path).map_err(|e| format!("Read '{}': {e}", path.display()))?;
 
@@ -123,7 +125,7 @@ pub async fn run_pipeline_from_geojson(
         return Err("GeoJSON contains no coordinates.".to_owned());
     }
 
-    let segments = segmentize(&lon, &lat, &ele, velocity);
+    let segments = segmentize(&lon, &lat, &ele, velocity)?;
 
     let all_points: Vec<[f64; 3]> = segments
         .iter()
@@ -144,6 +146,7 @@ fn write_route_outputs(
     points: &[[f64; 3]],
     geojson_text: &str,
 ) -> Result<(), String> {
+    validate_route_name(route_name)?;
     let csv_path = out_dir.join(format!("{route_name}.csv"));
     write_transmit_points_to_csv(points, &csv_path).map_err(|e| e.to_string())?;
 
@@ -151,9 +154,61 @@ fn write_route_outputs(
     std::fs::write(&geojson_path, geojson_text).map_err(|e| e.to_string())
 }
 
+pub(crate) fn validate_route_name(name: &str) -> Result<(), String> {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
+    let reserved = ["CON", "PRN", "AUX", "NUL"]
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+        || ["COM", "LPT"].iter().any(|prefix| {
+            stem.get(..3)
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+                && matches!(
+                    stem.get(3..),
+                    Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+                )
+        });
+    if name.trim().is_empty()
+        || name == "."
+        || name == ".."
+        || name.ends_with([' ', '.'])
+        || reserved
+        || name.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        })
+    {
+        return Err("Route name must be a valid file name without path separators.".to_owned());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{run_pipeline_from_geojson, write_route_outputs};
+    use super::{run_pipeline_from_geojson, validate_route_name, write_route_outputs};
+
+    #[test]
+    fn route_names_cannot_escape_the_output_directory() {
+        for name in [
+            "",
+            "..",
+            "../outside",
+            r"..\outside",
+            "C:outside",
+            "nul",
+            "CON.txt",
+            "com1",
+            "LPT²",
+            "name.",
+            "name ",
+        ] {
+            assert!(validate_route_name(name).is_err());
+        }
+        assert!(validate_route_name("City route").is_ok());
+        assert!(validate_route_name("COM10").is_ok());
+    }
 
     #[tokio::test]
     async fn geojson_pipeline_reports_read_and_parse_errors() {

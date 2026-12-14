@@ -16,13 +16,8 @@ pub(crate) fn status_message(
 }
 
 pub(crate) fn map_position(lat: &str, lon: &str) -> Option<walkers::Position> {
-    let lat: f64 = lat.trim().parse().ok()?;
-    let lon: f64 = lon.trim().parse().ok()?;
-    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
-        Some(walkers::lat_lon(lat, lon))
-    } else {
-        None
-    }
+    let (lat, lon) = crate::geo::parse_lat_lon(lat, lon)?;
+    Some(walkers::lat_lon(lat, lon))
 }
 
 pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {

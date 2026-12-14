@@ -203,16 +203,18 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.add_space(8.0);
 
     // ── Control buttons ───────────────────────────────────────────────────────
-    let lat_ok =
-        !app.sim_static_lat.trim().is_empty() && app.sim_static_lat.trim().parse::<f64>().is_ok();
-    let lon_ok =
-        !app.sim_static_lon.trim().is_empty() && app.sim_static_lon.trim().parse::<f64>().is_ok();
-    if !lat_ok || !lon_ok {
+    if crate::app::parse_sim_location(
+        &app.sim_static_lat,
+        &app.sim_static_lon,
+        &app.sim_static_alt,
+    )
+    .is_none()
+    {
         ui.label(
             egui::RichText::new(tr(
                 ui,
-                "Enter a valid latitude and longitude to enable start.",
-                "Для запуска введите допустимые широту и долготу.",
+                "Enter valid latitude, longitude and altitude to enable start.",
+                "Для запуска введите допустимые широту, долготу и высоту.",
             ))
             .small()
             .color(egui::Color32::YELLOW),

@@ -13,6 +13,13 @@ impl MyApp {
             return;
         };
         let name = entry.name.clone();
+        if let Err(e) = crate::route::validate_route_name(&name) {
+            self.status = crate::app::AppStatus::Error(crate::app::UiError::diagnostic(
+                e,
+                "Недопустимое имя маршрута",
+            ));
+            return;
+        }
         let Ok(route_dir) = crate::paths::route_dir() else {
             return;
         };
@@ -117,13 +124,20 @@ impl MyApp {
     ///
     /// Missing files are silently ignored.  Returns without doing anything if
     /// `idx` is out of range or the `route/` directory cannot be resolved.
-    pub fn delete_library_route(&mut self, idx: usize) {
+    pub fn delete_library_route(&mut self, idx: usize) -> bool {
         let Some(entry) = self.library.get(idx) else {
-            return;
+            return false;
         };
         let name = entry.name.clone();
+        if let Err(e) = crate::route::validate_route_name(&name) {
+            self.status = crate::app::AppStatus::Error(crate::app::UiError::diagnostic(
+                e,
+                "Недопустимое имя маршрута",
+            ));
+            return false;
+        }
         let Ok(route_dir) = crate::paths::route_dir() else {
-            return;
+            return false;
         };
         for ext in ["csv", "geojson"] {
             let path = route_dir.join(format!("{name}.{ext}"));
@@ -133,6 +147,7 @@ impl MyApp {
                 }
             }
         }
+        true
     }
 
     /// Clears `library.json` and rescans `route/` from scratch.
@@ -240,6 +255,23 @@ impl MyApp {
 mod tests {
     use super::MyApp;
     use crate::{app::RouteSource, library::RouteEntry};
+
+    #[test]
+    fn deletion_rejects_names_outside_the_route_directory() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let target = dir.path().join("outside.csv");
+        std::fs::write(&target, b"keep").expect("write fixture");
+        let mut app = MyApp::default();
+        app.library.push(RouteEntry {
+            name: dir.path().join("outside").to_string_lossy().into_owned(),
+            distance_m: 0.0,
+            duration_s: 0.0,
+            velocity_kmh: 0.0,
+        });
+        assert!(!app.delete_library_route(0));
+        assert!(target.exists());
+        assert!(matches!(app.status, crate::app::AppStatus::Error(_)));
+    }
 
     #[test]
     fn opening_an_edit_copies_route_data_and_clears_edit_state() {

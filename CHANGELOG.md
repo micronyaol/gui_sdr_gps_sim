@@ -13,6 +13,11 @@ suffix is build metadata, not a separate feature release.
 ### Fixed
 
 - Fixed a startup crash when the window initially reports zero width.
+- Reject invalid route speeds, unsafe route names and invalid simulator coordinates.
+- Report HackRF transfer failures and GPS generation thread panics.
+- Detect the Windows system directory regardless of path letter casing.
+- Bound route generation memory, reject Windows device names, and prevent
+  library entries from deleting files outside the route directory.
 
 ### Added
 

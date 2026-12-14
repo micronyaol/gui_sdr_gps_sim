@@ -18,6 +18,7 @@ use crate::{
     waypoint::{Waypoint, WaypointEntry},
 };
 
+pub(crate) use simulation::parse_sim_location;
 pub use state::{AppPage, AppStatus, RouteSource, SimTab};
 pub(crate) use state::{Language, UiError};
 

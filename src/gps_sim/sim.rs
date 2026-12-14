@@ -43,6 +43,30 @@ use super::{SdrOutput, SimError};
 /// Wall-clock duration of one simulation step, used only by the UDP pacing gate.
 const STEP_PERIOD: Duration = Duration::from_millis(100);
 
+fn join_generator(thread: std::thread::JoinHandle<()>) -> Result<(), SimError> {
+    thread
+        .join()
+        .map_err(|_panic| SimError::Output("GPS generation thread panicked".into()))
+}
+
+fn join_transmitter(thread: std::thread::JoinHandle<Result<(), SimError>>) -> Result<(), SimError> {
+    thread
+        .join()
+        .map_err(|_panic| SimError::Output("HackRF transmission thread panicked".into()))?
+}
+
+fn check_usb_completion(
+    status: Option<Result<(), nusb::transfer::TransferError>>,
+) -> Result<(), SimError> {
+    match status {
+        Some(Ok(())) => Ok(()),
+        Some(Err(error)) => Err(SimError::Output(format!(
+            "HackRF USB transfer failed: {error}"
+        ))),
+        None => Err(SimError::Output("HackRF USB transfer timed out".into())),
+    }
+}
+
 // ── Status events ─────────────────────────────────────────────────────────────
 
 /// Status events emitted from the GPS generation loop.
@@ -1001,10 +1025,13 @@ impl Simulator {
                             None => {
                                 // Drain remaining completions before stopping.
                                 while in_flight > 0 {
-                                    ep.wait_next_complete(Duration::from_secs(5));
+                                    check_usb_completion(
+                                        ep.wait_next_complete(Duration::from_secs(5))
+                                            .map(|c| c.status),
+                                    )?;
                                     in_flight -= 1;
                                 }
-                                return;
+                                return Ok::<(), SimError>(());
                             }
                             Some(buf) => {
                                 // Cast i8 → u8 for USB (same bit pattern).
@@ -1018,15 +1045,21 @@ impl Simulator {
                         }
                     }
                     // Wait for one completion before submitting more.
-                    ep.wait_next_complete(Duration::from_secs(5));
+                    check_usb_completion(
+                        ep.wait_next_complete(Duration::from_secs(5))
+                            .map(|c| c.status),
+                    )?;
                     in_flight -= 1;
                 }
             })
             .expect("failed to spawn TX thread");
 
-        gps_thread.join().ok();
-        tx_thread.join().ok();
-        dev.stop_tx()?;
+        let gps_result = join_generator(gps_thread);
+        let tx_result = join_transmitter(tx_thread);
+        let stop_result = dev.stop_tx();
+        tx_result?;
+        gps_result?;
+        stop_result?;
         emit2(SimEvent::Done);
         Ok(())
     }
@@ -1112,15 +1145,11 @@ impl Simulator {
             consumer.release(buf);
         }
 
-        gps_thread.join().ok();
+        join_generator(gps_thread)?;
         emit(SimEvent::Done);
         Ok(())
     }
 
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "signature must match the other run_* backends which can fail"
-    )]
     fn run_null(
         self,
         g0: GpsTime,
@@ -1182,7 +1211,7 @@ impl Simulator {
         while let Some(buf) = consumer.dequeue() {
             consumer.release(buf); // discard
         }
-        gps_thread.join().ok();
+        join_generator(gps_thread)?;
         emit(SimEvent::Done);
         Ok(())
     }
@@ -1298,7 +1327,7 @@ impl Simulator {
                 carry.extend_from_slice(remainder);
             }
         }
-        gps_thread.join().ok();
+        join_generator(gps_thread)?;
         emit(SimEvent::Done);
         Ok(())
     }
@@ -1380,7 +1409,7 @@ impl Simulator {
                 break;
             } // client disconnected
         }
-        gps_thread.join().ok();
+        join_generator(gps_thread)?;
         emit(SimEvent::Done);
         Ok(())
     }
@@ -2050,6 +2079,36 @@ mod tests {
     };
     use crate::gps_sim::SimError;
     use crate::gps_sim::types::IonoUtc;
+
+    #[test]
+    fn output_failures_and_generator_panics_are_reported() {
+        assert!(super::check_usb_completion(Some(Ok(()))).is_ok());
+        assert!(super::check_usb_completion(None).is_err());
+        assert!(
+            super::check_usb_completion(Some(Err(nusb::transfer::TransferError::Disconnected)))
+                .is_err()
+        );
+        assert!(super::join_generator(std::thread::spawn(|| panic!("test panic"))).is_err());
+    }
+
+    #[test]
+    fn disconnected_transmitter_unblocks_generator_and_reports_failure() {
+        let fifo = super::IqFifo::new(1);
+        let producer = fifo.producer;
+        let (disconnected_tx, disconnected_rx) = std::sync::mpsc::channel();
+        let tx = std::thread::spawn(move || {
+            drop(fifo.consumer);
+            disconnected_tx.send(()).expect("generator is waiting");
+            super::check_usb_completion(Some(Err(nusb::transfer::TransferError::Disconnected)))
+        });
+        let generator = std::thread::spawn(move || {
+            disconnected_rx.recv().expect("transmitter disconnected");
+            let buffer = producer.acquire();
+            producer.enqueue(buffer);
+        });
+        assert!(super::join_generator(generator).is_err());
+        assert!(super::join_transmitter(tx).is_err());
+    }
 
     /// A `NavData` holding only the given GPS ephemeris sets.
     fn nav_with(sets: Vec<[Ephemeris; 32]>) -> NavData {

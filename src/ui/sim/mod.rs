@@ -79,19 +79,27 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
             let rinex_ready = app.sim_rinex_path.is_some()
                 && app.sim_rinex_download.is_none()
                 && app.sim_rinex_analysis.is_none();
-            let coords_ready = |lat: &str, lon: &str| {
-                lat.trim().parse::<f64>().is_ok() && lon.trim().parse::<f64>().is_ok()
+            let coords_ready = |lat: &str, lon: &str, alt: &str| {
+                crate::app::parse_sim_location(lat, lon, alt).is_some()
             };
             let ready = rinex_ready
                 && match mode {
                     SimTab::Dynamic => app.sim_motion_path.is_some() && app.sim_thread.is_none(),
                     SimTab::Static => {
                         app.sim_static_thread.is_none()
-                            && coords_ready(&app.sim_static_lat, &app.sim_static_lon)
+                            && coords_ready(
+                                &app.sim_static_lat,
+                                &app.sim_static_lon,
+                                &app.sim_static_alt,
+                            )
                     }
                     SimTab::Interactive => {
                         app.sim_interactive_thread.is_none()
-                            && coords_ready(&app.sim_interactive_lat, &app.sim_interactive_lon)
+                            && coords_ready(
+                                &app.sim_interactive_lat,
+                                &app.sim_interactive_lon,
+                                &app.sim_interactive_alt,
+                            )
                     }
                     SimTab::Settings => false,
                 };

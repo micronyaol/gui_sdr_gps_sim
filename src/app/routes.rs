@@ -16,7 +16,27 @@ impl MyApp {
             ));
             return;
         }
-        let velocity: f64 = self.velocity.trim().parse().unwrap_or(3.0);
+        if crate::route::validate_route_name(&route_name).is_err() {
+            self.status = AppStatus::Error(UiError::new(
+                "Route name must be a valid file name without path separators.",
+                "Название маршрута должно быть допустимым именем файла без разделителей пути.",
+            ));
+            return;
+        }
+        let Ok(velocity) = self.velocity.trim().parse::<f64>() else {
+            self.status = AppStatus::Error(UiError::new(
+                "Route velocity must be a positive finite number.",
+                "Скорость маршрута должна быть положительным конечным числом.",
+            ));
+            return;
+        };
+        if !(velocity / 36.0).is_finite() || velocity / 36.0 <= 0.0 {
+            self.status = AppStatus::Error(UiError::new(
+                "Route velocity must be a positive finite number.",
+                "Скорость маршрута должна быть положительным конечным числом.",
+            ));
+            return;
+        }
 
         match self.route_source {
             RouteSource::Brouter => self.generate_brouter(route_name, velocity),
@@ -206,6 +226,25 @@ mod tests {
         app.generate();
 
         assert_eq!(error_text(&app), "Route name must not be empty.");
+    }
+
+    #[test]
+    fn generate_rejects_invalid_velocity_and_names() {
+        for velocity in ["0", "-2", "NaN", "50k"] {
+            let mut app = MyApp {
+                route_name: "route".into(),
+                velocity: velocity.into(),
+                ..MyApp::default()
+            };
+            app.generate();
+            assert!(error_text(&app).contains("velocity"));
+        }
+        let mut app = MyApp {
+            route_name: r"..\escape".into(),
+            ..MyApp::default()
+        };
+        app.generate();
+        assert!(error_text(&app).contains("file name"));
     }
 
     #[test]

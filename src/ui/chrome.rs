@@ -316,8 +316,9 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
                                 app.load_library_route(&name);
                             }
                         }
-                        if let Some(i) = actions.delete_row {
-                            app.delete_library_route(i);
+                        if let Some(i) = actions.delete_row
+                            && app.delete_library_route(i)
+                        {
                             app.clear_and_rescan_library();
                             // Clear selection/map if the deleted row was selected.
                             if app.library_selected_row == Some(i) {

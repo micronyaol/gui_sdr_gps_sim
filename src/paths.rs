@@ -160,11 +160,22 @@ fn is_system_dir(dir: &Path) -> bool {
     }
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot")
-        && dir.starts_with(PathBuf::from(root))
+        && is_under_windows_root(dir, Path::new(&root))
     {
         return true;
     }
     false
+}
+
+#[cfg(windows)]
+fn is_under_windows_root(dir: &Path, root: &Path) -> bool {
+    let mut dir_components = dir.components();
+    root.components().all(|component| {
+        dir_components.next().is_some_and(|candidate| {
+            candidate.as_os_str().to_string_lossy().to_lowercase()
+                == component.as_os_str().to_string_lossy().to_lowercase()
+        })
+    })
 }
 
 /// Creates `dir` if needed and probes it with a real file — on Windows a
@@ -235,9 +246,19 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_windows_system_directory_is_rejected() {
-        // The exact case reported by users: a launcher with no working
-        // directory leaves the process in C:\Windows\system32.
-        assert!(is_system_dir(Path::new(r"C:\Windows\system32")));
-        assert!(!is_system_dir(Path::new(r"C:\Users\someone\Downloads")));
+        use super::is_under_windows_root;
+        let root = Path::new(r"C:\Windows");
+        assert!(is_under_windows_root(
+            Path::new(r"c:\WINDOWS\system32"),
+            root
+        ));
+        assert!(!is_under_windows_root(
+            Path::new(r"C:\Windows-old\system32"),
+            root
+        ));
+        assert!(!is_under_windows_root(
+            Path::new(r"D:\Windows\system32"),
+            root
+        ));
     }
 }

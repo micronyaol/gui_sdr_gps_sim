@@ -35,4 +35,8 @@ pub enum SimError {
     /// Network I/O error (UDP/TCP streaming, `PlutoSDR` IIO network).
     #[error("Network error: {0}")]
     Network(String),
+
+    /// Output transfer or worker failure.
+    #[error("Simulation output error: {0}")]
+    Output(String),
 }

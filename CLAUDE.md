@@ -85,6 +85,13 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 
 **Data flow for route generation:**
 
+Route names must be safe file names, and speed must yield a positive finite
+segmentation step. Reject invalid inputs rather than substituting defaults.
+Limit each generated route to 5,000,000 transmit points to bound memory use.
+Static and interactive positions require valid latitude/longitude ranges and
+finite altitude. HackRF completion failures and generator panics propagate as
+simulation errors.
+
 1. User fills start / via / end fields on the *CreateUmfRoute* page and clicks "Generate CSV".
 2. `MyApp::generate()` parses inputs, then spawns `run_pipeline()` on the Tokio runtime (`self.rt`).
 3. `run_pipeline()` calls `get_brouter_route()` → `segmentize()` → `write_transmit_points_to_csv()`.

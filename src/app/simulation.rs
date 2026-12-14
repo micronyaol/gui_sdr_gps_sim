@@ -14,6 +14,12 @@ use crate::app::MyApp;
 const RINEX_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const RINEX_RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
+pub(crate) fn parse_sim_location(lat: &str, lon: &str, alt: &str) -> Option<(f64, f64, f64)> {
+    let (lat, lon) = crate::geo::parse_lat_lon(lat, lon)?;
+    let alt: f64 = alt.trim().parse().ok()?;
+    alt.is_finite().then_some((lat, lon, alt))
+}
+
 impl MyApp {
     pub(crate) fn rinex_busy(&self) -> bool {
         self.sim_rinex_dialog.is_some()
@@ -303,6 +309,17 @@ impl MyApp {
     pub fn start_static_simulation(&mut self) {
         use std::sync::atomic::Ordering;
 
+        let Some((lat, lon, alt)) = parse_sim_location(
+            &self.sim_static_lat,
+            &self.sim_static_lon,
+            &self.sim_static_alt,
+        ) else {
+            self.status = crate::app::AppStatus::Error(crate::app::UiError::new(
+                "Enter valid latitude, longitude and altitude.",
+                "Введите допустимые широту, долготу и высоту.",
+            ));
+            return;
+        };
         #[expect(
             clippy::unwrap_used,
             reason = "mutex poison means a prior panic; reset is best-effort"
@@ -320,9 +337,6 @@ impl MyApp {
             .clone()
             .expect("start_static_simulation requires sim_static_rinex_path; caller must check");
 
-        let lat: f64 = self.sim_static_lat.trim().parse().unwrap_or(0.0);
-        let lon: f64 = self.sim_static_lon.trim().parse().unwrap_or(0.0);
-        let alt: f64 = self.sim_static_alt.trim().parse().unwrap_or(10.0);
         let loop_duration = self.sim_static_loop_duration;
 
         let settings = crate::simulator::SimSettings {
@@ -391,6 +405,17 @@ impl MyApp {
     pub fn start_interactive_simulation(&mut self) {
         use std::sync::atomic::Ordering;
 
+        let Some((lat, lon, alt)) = parse_sim_location(
+            &self.sim_interactive_lat,
+            &self.sim_interactive_lon,
+            &self.sim_interactive_alt,
+        ) else {
+            self.status = crate::app::AppStatus::Error(crate::app::UiError::new(
+                "Enter valid latitude, longitude and altitude.",
+                "Введите допустимые широту, долготу и высоту.",
+            ));
+            return;
+        };
         self.sim_interactive_map_target = None;
         #[expect(
             clippy::unwrap_used,
@@ -410,10 +435,6 @@ impl MyApp {
         let rinex_path = self.sim_rinex_path.clone().expect(
             "start_interactive_simulation requires sim_interactive_rinex_path; caller must check",
         );
-
-        let lat: f64 = self.sim_interactive_lat.trim().parse().unwrap_or(0.0);
-        let lon: f64 = self.sim_interactive_lon.trim().parse().unwrap_or(0.0);
-        let alt: f64 = self.sim_interactive_alt.trim().parse().unwrap_or(10.0);
 
         let settings = crate::simulator::SimSettings {
             frequency: self.effective_sample_rate(),
@@ -480,4 +501,25 @@ fn parse_blocked_prns(s: &str) -> Vec<u8> {
         .filter_map(|token| token.trim().parse::<u8>().ok())
         .filter(|&prn| (1..=32).contains(&prn))
         .collect()
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::parse_sim_location;
+
+    #[test]
+    fn location_requires_valid_coordinates_and_finite_altitude() {
+        assert_eq!(
+            parse_sim_location("52", "4", "-10"),
+            Some((52.0, 4.0, -10.0))
+        );
+        for (lat, lon, alt) in [
+            ("91", "4", "0"),
+            ("52", "181", "0"),
+            ("52", "4", "inf"),
+            ("52", "4", "abc"),
+        ] {
+            assert!(parse_sim_location(lat, lon, alt).is_none());
+        }
+    }
 }

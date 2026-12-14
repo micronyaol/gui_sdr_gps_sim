@@ -449,16 +449,18 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
     ui.add_space(8.0);
 
     // ── Control buttons ───────────────────────────────────────────────────────
-    let lat_ok = !app.sim_interactive_lat.trim().is_empty()
-        && app.sim_interactive_lat.trim().parse::<f64>().is_ok();
-    let lon_ok = !app.sim_interactive_lon.trim().is_empty()
-        && app.sim_interactive_lon.trim().parse::<f64>().is_ok();
-    if !lat_ok || !lon_ok {
+    if crate::app::parse_sim_location(
+        &app.sim_interactive_lat,
+        &app.sim_interactive_lon,
+        &app.sim_interactive_alt,
+    )
+    .is_none()
+    {
         ui.label(
             egui::RichText::new(tr(
                 ui,
-                "Enter a valid latitude and longitude to enable start.",
-                "Для запуска введите допустимые широту и долготу.",
+                "Enter valid latitude, longitude and altitude to enable start.",
+                "Для запуска введите допустимые широту, долготу и высоту.",
             ))
             .small()
             .color(egui::Color32::YELLOW),
