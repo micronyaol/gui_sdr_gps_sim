@@ -572,7 +572,7 @@ fn extract_tar_archive(archive: &Path, destination: &Path) -> Result<ExtractedFi
             executable = Some(relative);
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
+                use std::os::unix::fs::PermissionsExt as _;
                 fs::set_permissions(&output, fs::Permissions::from_mode(0o755))
                     .map_err(|error| format!("Could not set executable permissions: {error}"))?;
             }
@@ -720,7 +720,7 @@ fn replace_executable(staged: &Path, target: &Path) -> Result<(), String> {
     drop(replacement_file);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(&replacement, fs::Permissions::from_mode(0o755))
             .map_err(|error| format!("Could not set executable permissions: {error}"))?;
     }
@@ -800,8 +800,7 @@ fn show_update_status(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
                 "Проверка обновлений при запуске.",
             ));
         }
-        UpdateStatus::Checking => {}
-        UpdateStatus::UpToDate => {}
+        UpdateStatus::Checking | UpdateStatus::UpToDate => {}
         UpdateStatus::Available(release) => {
             show_available_update(&mut app.update_state, &release, ui);
         }

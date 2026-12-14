@@ -90,8 +90,33 @@ jobs:
           fi
           tar czf "${{ matrix.archive }}" -C "$release_dir" "$@"
 
-      - name: Upload to GitHub Release
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create draft release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.archive }}
+          draft: true
+          files: artifacts/*
+          fail_on_unmatched_files: true
           generate_release_notes: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
