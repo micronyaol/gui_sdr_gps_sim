@@ -22,6 +22,8 @@ suffix is build metadata, not a separate feature release.
 
 ### Added
 
+- Stable GitHub release checks with verified downloads and user-confirmed
+  in-place installation from the application settings.
 - **RINEX Updates** can automatically download navigation data when the selected
   file is missing or out of date, and rechecks the selected file between download
   attempts. Automatic updates are off by default.

@@ -27,6 +27,10 @@ use crate::ui::widgets::status_message;
 )]
 pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     app.clear_missing_rinex();
+    app.update_state.poll();
+    if app.update_state.is_busy() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
     if !app.initial_window_fit_v2_done {
         if !app.initial_window_fit_started {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));

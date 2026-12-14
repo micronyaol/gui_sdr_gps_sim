@@ -42,6 +42,7 @@ mod rinex;
 mod route;
 mod simulator;
 mod ui;
+mod updater;
 mod waypoint;
 
 pub use app::MyApp;
@@ -53,4 +54,19 @@ pub use app::MyApp;
 pub fn download_offline_map(center: Option<(f64, f64)>) -> Result<(), String> {
     offline_map::download_blocking(center)
 }
+
+/// Installs a staged update after the running application exits.
+///
+/// # Errors
+/// Returns an error if the old process does not exit, staged files cannot be
+/// installed, or the updated application cannot be restarted.
+pub fn apply_staged_update(
+    executable: &std::path::Path,
+    staged_executable: &std::path::Path,
+    staged_map: Option<&std::path::Path>,
+    exit_lock: &std::path::Path,
+) -> Result<(), String> {
+    updater::apply_staged_update(executable, staged_executable, staged_map, exit_lock)
+}
+
 pub use portable::prepare_persistence_path;

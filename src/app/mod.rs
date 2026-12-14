@@ -98,6 +98,9 @@ struct LocationMigration {
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct MyApp {
+    /// Application update state and background work (not persisted).
+    #[serde(skip)]
+    pub(crate) update_state: crate::updater::UpdateState,
     /// Settings destination selected for the next launch.
     #[serde(skip)]
     pub(crate) portable_mode: bool,
@@ -576,6 +579,7 @@ impl Default for MyApp {
     fn default() -> Self {
         let (result_tx, result_rx) = mpsc::channel::<Result<usize, String>>();
         Self {
+            update_state: crate::updater::UpdateState::default(),
             portable_mode: false,
             portable_startup_mode: false,
             portable_error: None,
@@ -806,6 +810,7 @@ impl MyApp {
         }
         let current_mode = app.current_mode;
         crate::ui::chrome::navigate(&mut app, current_mode);
+        app.update_state.start_check();
         app
     }
 

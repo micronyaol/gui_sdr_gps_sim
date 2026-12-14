@@ -129,6 +129,11 @@ Download the latest release for your platform from the [Releases page](https://g
 
 Extract and run the binary. The archive includes the bundled global offline map
 overview; regional map detail is downloaded on first use. No installer required.
+The app checks for stable releases at startup. In **GPS Simulator → Settings →
+Application Settings**, download an available update and choose **Restart to
+install**; installation replaces the app and bundled global map while keeping
+your settings, routes, waypoints, and downloaded data. The app must be in a
+folder where your user account can write.
 
 **Linux:** install the required system libraries before running:
 ```bash

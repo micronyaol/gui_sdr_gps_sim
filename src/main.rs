@@ -4,9 +4,46 @@
 fn main() -> eframe::Result {
     env_logger::init(); // Log to stderr; control with RUST_LOG=debug
 
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|arg| arg == "--apply-update") {
+        let result = (|| {
+            if args.len() != 6 {
+                return Err("Invalid update installer arguments.".to_owned());
+            }
+            let path = |index: usize| {
+                args.get(index)
+                    .map(std::path::PathBuf::from)
+                    .ok_or_else(|| "Missing update installer path.".to_owned())
+            };
+            let executable = path(2)?;
+            let staged_executable = path(3)?;
+            let map_argument = args
+                .get(4)
+                .ok_or_else(|| "Missing update map path.".to_owned())?;
+            let map = (map_argument != std::ffi::OsStr::new("-"))
+                .then(|| path(4))
+                .transpose()?;
+            let exit_lock = path(5)?;
+            gui_sdr_gps_sim::apply_staged_update(
+                &executable,
+                &staged_executable,
+                map.as_deref(),
+                &exit_lock,
+            )
+        })();
+        if let Err(error) = result {
+            log::error!("Update installation failed: {error}");
+            rfd::MessageDialog::new()
+                .set_title("Update installation failed")
+                .set_description(&error)
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+        }
+        return Ok(());
+    }
+
     if let Some(index) = args.iter().position(|arg| arg == "--download-map") {
-        let coordinate = |offset: usize| args.get(index + offset)?.parse::<f64>().ok();
+        let coordinate = |offset: usize| args.get(index + offset)?.to_str()?.parse::<f64>().ok();
         let center = coordinate(1).zip(coordinate(2));
         return gui_sdr_gps_sim::download_offline_map(center)
             .map_err(|error| eframe::Error::AppCreation(Box::new(std::io::Error::other(error))));

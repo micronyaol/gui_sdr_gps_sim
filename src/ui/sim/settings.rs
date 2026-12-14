@@ -50,6 +50,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             }
         }
         show_offline_map_controls(app, ui);
+        crate::updater::show_update_controls(app, ui);
     });
     ui.add_space(8.0);
 

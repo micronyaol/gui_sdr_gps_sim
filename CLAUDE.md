@@ -80,6 +80,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/map_plugin.rs` | walkers `Plugin` impls: `ClickCapturePlugin`, `WaypointMarkerPlugin`, `RouteLinePlugin`, `EditableRoutePlugin`, `PolylinePlugin` |
 | `src/paths.rs` | `data_root()` — resolves the writable application data root once per process; `route_dir()` / `waypoint_dir()` / `rinex_dir()` create and return directories under it |
 | `src/portable.rs` | `prepare_persistence_path()` — chooses the settings location (`app.ron` next to the exe in portable mode) and migrates settings when the mode changes |
+| `src/updater.rs` | Checks the latest stable public GitHub release, verifies asset SHA-256, stages the platform archive, and installs it after the running app exits |
 | `src/import.rs` | `load_route_file()` — parses GPX and KML files into `[lat, lon]` sequences |
 | `src/library.rs` | `RouteEntry` type; scans `route/` for CSV routes and persists metadata to `library.json` |
 
@@ -257,6 +258,7 @@ Both offline and direct OpenFreeMap tile sources report 256 px tiles so walkers 
 - Waypoints persist in `<data root>/waypoint/`; route files in `<data root>/route/`; downloaded RINEX nav files in `<data root>/rinex/`; offline map tiles in `<data root>/map/` (git-ignored; also read from `<exe dir>/map/`). **Update README.md and CLAUDE.md whenever behaviour changes.**
 - The **data root** is resolved once per process by `paths::data_root()` and cached in a `OnceLock`. It is the first *writable* candidate of: `$GUI_SDR_GPS_SIM_DATA_DIR` → the current working directory (unless it is a filesystem root or lives under `%SystemRoot%`) → the executable's own directory (skipped inside a macOS `.app` bundle) → `eframe::storage_dir("Gui SDR GPS Sim")`. Writability is probed by creating a real file, because a Windows directory can be listable and still reject writes. Never resolve a data directory against `current_dir()` alone: a launcher that specifies no working directory starts the process in `C:\Windows\system32`, where every directory creation failed with *"Access denied. (os error 5)"*.
 - Route library index is `./route/library.json` (array of `RouteEntry` with `name`, `distance_m`, `duration_s`, `velocity_kmh`).
+- The updater checks only the latest stable GitHub release. Downloads require the release asset's GitHub SHA-256 digest to match; installation is user-confirmed, replaces the executable and bundled map files, and preserves unrelated data. Updates require a writable executable directory.
 
 **Image assets** in `assets/img/` are embedded at compile time via `egui::include_image!()`. All image macros live in `src/ui/chrome.rs`, so paths use `../../assets/img/`. Adding an `include_image!` elsewhere in `src/ui/` needs the same two-level prefix — the macro resolves relative to its own source file.
 
