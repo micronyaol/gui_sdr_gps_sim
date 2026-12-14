@@ -12,6 +12,7 @@ suffix is build metadata, not a separate feature release.
 
 ### Fixed
 
+- Prevent resizing the application window below 800 × 600 logical pixels.
 - Fixed a startup crash when the window initially reports zero width.
 - Reject invalid route speeds, unsafe route names and invalid simulator coordinates.
 - Report HackRF transfer failures and GPS generation thread panics.

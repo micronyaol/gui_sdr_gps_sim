@@ -15,16 +15,7 @@ fn main() -> eframe::Result {
     let native_options = eframe::NativeOptions {
         persistence_path: gui_sdr_gps_sim::prepare_persistence_path()
             .map_err(|error| eframe::Error::AppCreation(Box::new(std::io::Error::other(error))))?,
-        viewport: egui::ViewportBuilder::default()
-            .with_clamp_size_to_monitor_size(true)
-            .with_inner_size([1100.0, 750.0])
-            .with_maximized(true)
-            .with_icon(
-                eframe::icon_data::from_png_bytes(
-                    &include_bytes!("../assets/img/icon-256.png")[..],
-                )
-                .expect("Failed to load icon"),
-            ),
+        viewport: window_viewport(),
         ..Default::default()
     };
 
@@ -37,6 +28,18 @@ fn main() -> eframe::Result {
             Ok(Box::new(gui_sdr_gps_sim::MyApp::new(cc)))
         }),
     )
+}
+
+fn window_viewport() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_clamp_size_to_monitor_size(true)
+        .with_inner_size([1100.0, 750.0])
+        .with_min_inner_size([800.0, 600.0])
+        .with_maximized(true)
+        .with_icon(
+            eframe::icon_data::from_png_bytes(&include_bytes!("../assets/img/icon-256.png")[..])
+                .expect("Failed to load icon"),
+        )
 }
 
 /// Installs a symbol-capable font as a fallback for the proportional family.
@@ -56,6 +59,7 @@ fn setup_fonts(ctx: &egui::Context) {
         // Fall back to the regular Segoe UI which also covers the basics.
         candidates.push("C:/Windows/Fonts/segoeui.ttf");
     }
+
     #[cfg(target_os = "macos")]
     {
         candidates.push("/System/Library/Fonts/Supplemental/Symbol.ttf");
@@ -83,5 +87,14 @@ fn setup_fonts(ctx: &egui::Context) {
             ctx.set_fonts(fonts);
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn window_has_usable_minimum_size() {
+        let viewport = super::window_viewport();
+        assert_eq!(viewport.min_inner_size, Some(egui::vec2(800.0, 600.0)));
     }
 }

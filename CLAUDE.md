@@ -43,7 +43,7 @@ Both scripts also cache the offline map in `./map` (downloaded once if `complete
 
 ## Architecture
 
-Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.88**, edition **2024**. Requested initial window size is **1100×750**; eframe clamps it to the monitor size, with no fixed minimum.
+Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.88**, edition **2024**. Requested initial window size is **1100×750**; eframe clamps it to the monitor size. The minimum inner window size is **800×600** logical pixels.
 
 **Module layout:**
 

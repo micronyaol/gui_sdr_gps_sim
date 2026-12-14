@@ -12,6 +12,7 @@ The Galileo E1 signal-generation core (CBOC, GGTO, I/NAV and Galileo RINEX handl
 
 Built in Rust using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Runs natively on **Windows, Linux, and macOS**.
 See [CHANGELOG.md](CHANGELOG.md) for the release history and detailed fixes.
+The window has a minimum content size of 800 × 600 logical pixels.
 
 > **Legal notice:** Transmitting GPS signals without authorisation is regulated or prohibited in most jurisdictions and can interfere with safety-critical systems. Only use this software in a properly shielded enclosure or with the appropriate regulatory licences. The authors accept no liability for misuse.
 
@@ -159,26 +160,16 @@ Rust 1.88 is selected automatically from the `rust-toolchain` file.
 Routes, waypoints and downloaded RINEX files live in three folders — `route/`,
 `waypoint/` and `rinex/` — under a single **data directory**.
 
-**Offline base map:** vector tiles are stored in `map/` (data directory) and
-served by a loopback server, falling back to online OpenFreeMap. On first run
-with internet the app downloads a world overview (zoom ≤ 4) plus the area around
-the map view (zoom ≤ 12, about 94 MB), showing progress in the status bar; a
-warning appears when the map is over 6 months old (Settings → Offline base map
-updates it). Builds (`build.ps1` / `build.sh`) download the map once into the
-repo's `map/` folder but ship only the global overview (zoom 0–4) beside the
-executable; regional detail is not bundled. If the download fails, the release
-archive contains just the executable. The app also reads `<exe dir>/map`.
-The map uses a higher-contrast light/dark palette that distinguishes land,
-water, roads and boundaries more clearly. Country labels remain visible, while
-state, city and town names appear progressively as you zoom in. Road, water and
-POI text labels are omitted to keep the view uncluttered. On first launch the
-app shows the global view while IP-based location is looked up; if lookup fails,
-it keeps that view and retries on the next launch.
-Map views reuse a single tile fetcher/cache to reduce memory use and avoid
-decoding the same tiles separately for each page.
-Large route overlays discard subpixel vertices and draw as a single path to
-keep map rendering responsive.
-`gui_sdr_gps_sim --download-map [LAT LON]` downloads it headlessly.
+**Offline base map:** Maps are stored in `map/` in the data directory. When
+offline tiles are unavailable, the app uses OpenFreeMap online.
+
+Release builds include a world overview; regional detail can be downloaded for
+offline use (about 94 MB). Download progress appears in the status bar. The app
+warns when the map is over six months old; update it under **Settings → Offline
+base map**.
+
+To download maps without opening the app, run
+`gui_sdr_gps_sim --download-map [LAT LON]`.
 
 The app
 picks the first of these it can actually write to, and logs the choice at
@@ -296,7 +287,7 @@ The **Settings** tab applies to all three modes. Settings are remembered across 
 | Setting | Description |
 |---|---|
 | **Output type** | Where to send the IQ samples — see [SDR output options](#sdr-output-options) below |
-| **Sample rate** | Applies to all outputs. **Auto** selects 3 MSPS for GPS-only or 5 MSPS with Galileo; manual rates range from 1.25 to 20 MSPS in 50 kHz steps. Below 2.046 MSPS, GPS L1 C/A aliases. HackRF and PortaPack share this control. |
+| **Sample rate** | Applies to all outputs. **Auto** selects 3 MSPS for GPS-only or 5 MSPS with Galileo; manual rates range from 1.25 to 20 MSPS in 50 kHz steps. Use 15 MSPS for the full Galileo CBOC waveform; below 14.322 MSPS, its BOC(6,1) component is omitted. Below 2.046 MSPS, GPS L1 C/A aliases. HackRF and PortaPack share this control. |
 | **TX VGA Gain (dB)** | HackRF baseband TX gain, 0–47 dB. Defaults to 47 dB. Over the air a receiver typically needs most of that range; turn it down for a direct cable connection, where 47 dB will overdrive the receiver. |
 | **RF Amplifier** | Enables the HackRF built-in +11 dB RF amplifier. Use only when needed and in a shielded setup — it can overdrive a directly connected receiver. |
 
@@ -323,13 +314,14 @@ The **Settings** tab applies to all three modes. Settings are remembered across 
 
 Selecting or downloading a RINEX file automatically enables the optional constellations with ephemeris data in that file. You can change those selections afterwards; they are remembered until another file is selected.
 
-Both signals share the 1575.42 MHz carrier and are summed into the same 8-bit IQ output buffer. The simulator tracks up to 24 channels in total across all enabled constellations. Auto sample rate selects 3 MSPS for GPS-only or 5 MSPS with Galileo; select 15 MSPS manually to carry the full Galileo CBOC waveform. Below 14.322 MSPS the BOC(6,1) component is dropped (a warning is logged). HackRF supports up to 20 MSPS. A tropospheric delay (Saastamoinen) can be toggled in Settings next to the ionospheric option.
+The simulator tracks up to 24 channels across enabled constellations.
 
 #### Signal modelling
 
 | Setting | Description |
 |---|---|
 | **Disable ionospheric model** | Skips the Klobuchar ionospheric delay model. Useful for spacecraft scenarios above the ionosphere. |
+| **Tropospheric delay** | Enables or disables the Saastamoinen tropospheric delay model. |
 | **Fixed gain** | Holds all satellite signals at a constant level instead of computing free-space path loss per satellite. |
 | **Elevation mask (°)** | Satellites below this elevation angle are excluded. 0 = no mask (all satellites used). |
 | **Block PRNs** | Comma-separated list of PRN numbers to exclude (applies to all constellations). |
@@ -674,28 +666,18 @@ bash build.sh release x86_64-unknown-linux-gnu
 bash check.sh
 ```
 
-On Windows, run `.\build.ps1 dev` or `.\build.ps1 release` (or choose the
-matching VS Code build task). On Linux and macOS, use `bash build.sh dev` or
-`bash build.sh release`. Add a Rust target as the second argument to
-cross-compile (for example, `.\build.ps1 release x86_64-pc-windows-msvc`).
-Each invocation updates the version before building.
-Starting from `0.2.1`, each commit advances the first three version components
-as a decimal counter (`0.2.9` becomes `0.3.0` on the next commit); the initial
-92-commit baseline yields `1.1.3`. Each versioned build increments the fourth,
-build component.
-Cargo stores that component as SemVer build metadata, so `1.1.3+1` represents
-the four-part display version `1.1.3.1`. The scripts require the complete Git
-history. Plain `cargo build` and `cargo run` do not increment the version.
-The scripts also ship the offline base map: it is downloaded once into `map/`
-(git-ignored) and mirrored to `target/<profile>/map` on every build.
-Before a Windows dev build, close the app if `target\debug\gui_sdr_gps_sim.exe`
-is running; Windows locks the executable and prevents Cargo from replacing it.
-Rust and the MSVC C++ build tools are required on Windows.
+Use `.\build.ps1 dev` or `.\build.ps1 release` on Windows, and
+`bash build.sh dev` or `bash build.sh release` on Linux and macOS. You can also
+use the matching VS Code build task. Pass a Rust target as the second argument
+to cross-compile.
 
-Maps use OpenStreetMap tiles in light mode and keyless OpenFreeMap tiles based on
-OpenStreetMap data in dark mode. The last coordinates and global RINEX selection,
-as well as static and interactive map views, are restored when
-the application restarts.
+The scripts update the version and bundle the offline world map. They require
+the complete Git history; plain `cargo build` and `cargo run` do not update the
+version. On Windows, install Rust and the MSVC C++ build tools, and close the app
+before rebuilding.
+
+The app restores your last coordinates, RINEX selection, and static and
+interactive map views when restarted.
 
 ---
 

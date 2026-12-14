@@ -18,7 +18,6 @@ Only the latest release is actively maintained. Security fixes are not backporte
 If you discover a security issue, report it privately using one of the following methods:
 
 - **GitHub private vulnerability reporting** — use the [Security tab](https://github.com/okiedocus/gui_sdr_gps_sim/security/advisories/new) on the repository to submit a confidential advisory.
-- **Email** — send a description to `info@okiedocus.nl` with the subject line `[SECURITY] gui_sdr_gps_sim`.
 
 Please include:
 
