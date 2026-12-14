@@ -16,12 +16,6 @@ The window has a minimum content size of 800 × 600 logical pixels.
 
 > **Legal notice:** Transmitting GPS signals without authorisation is regulated or prohibited in most jurisdictions and can interfere with safety-critical systems. Only use this software in a properly shielded enclosure or with the appropriate regulatory licences. The authors accept no liability for misuse.
 
-Route speed must be a positive finite number, and route names must be file names
-without path separators. Static and interactive coordinates must be within
-latitude ±90° and longitude ±180°; altitude must be finite.
-Routes are limited to 5,000,000 transmit points; increase the speed or shorten
-the route if this limit is exceeded.
-
 ---
 
 ## Why this project exists
@@ -256,6 +250,8 @@ Simulates a receiver moving along a route loaded from a CSV file.
 
 Holds a fixed geographic coordinate. Useful for testing that a device can get a fix at a specific known location.
 
+Latitude must be within ±90°, longitude within ±180°, and altitude finite.
+
 **Steps:**
 
 1. Select the RINEX navigation file.
@@ -268,6 +264,8 @@ Holds a fixed geographic coordinate. Useful for testing that a device can get a 
 ### Interactive mode
 
 Move the simulated receiver position in real time while the simulation is running. Useful for live demonstrations or manual testing.
+
+The starting position has the same coordinate limits as [Static mode](#static-mode).
 
 **Steps:**
 
@@ -360,9 +358,12 @@ A **route CSV** is a motion file with one simulated receiver position every 100 
 Navigate to **Create Route** using the left sidebar.
 
 **Before generating:**
-1. Enter a **Route name** — becomes the filename (`{name}.csv` and `{name}.geojson`).
-2. Enter a **Velocity (km/h)** — the speed at which the receiver moves along the route.
+1. Enter a **Route name** — becomes the filename (`{name}.csv` and `{name}.geojson`); it must not contain path separators.
+2. Enter a **Velocity (km/h)** — a positive finite speed at which the receiver moves along the route.
 3. Choose one of the four route sources below, then click **Generate Route CSV**.
+
+Routes are limited to 5,000,000 transmit points. If the limit is exceeded,
+increase the speed or shorten the route.
 
 The route is saved to `./route/` and appears immediately in the Route Library.
 
