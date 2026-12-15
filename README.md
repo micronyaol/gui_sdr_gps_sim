@@ -137,6 +137,10 @@ install**; installation replaces the app and bundled global map while keeping
 your settings, routes, waypoints, and downloaded data. The app must be in a
 folder where your user account can write.
 
+If an older Windows release reports an invalid executable path during an
+update, close the app and manually replace the executable with the one from
+the release ZIP, keeping your existing data files.
+
 **Linux:** install the required system libraries before running:
 ```bash
 sudo apt-get install -y \

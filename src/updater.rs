@@ -603,31 +603,13 @@ pub(crate) fn apply_staged_update(
 ) -> Result<(), String> {
     let running_installer = std::env::current_exe()
         .map_err(|error| format!("Could not locate update installer: {error}"))?;
-    let running_installer = fs::canonicalize(running_installer)
-        .map_err(|error| format!("Could not resolve update installer path: {error}"))?;
-    let staged_executable = fs::canonicalize(staged_executable)
-        .map_err(|error| format!("Could not resolve staged executable path: {error}"))?;
-    let executable_name = running_installer.file_name();
-    let staged_parent = staged_executable.parent();
-    let stage_root = staged_parent.and_then(Path::parent);
-    if !executable.is_absolute()
-        || executable.file_name() != executable_name
-        || executable == staged_executable
-        || running_installer != staged_executable
-        || !executable.is_file()
-        || !exit_lock.ends_with("application-exit.lock")
-        || exit_lock.parent() != stage_root
-    {
-        return Err("Update installer received an invalid executable path.".to_owned());
-    }
-    if let Some(map) = staged_map {
-        if map.file_name() != Some(std::ffi::OsStr::new("map"))
-            || map.parent() != staged_parent
-            || !map.is_dir()
-        {
-            return Err("Update installer received an invalid map path.".to_owned());
-        }
-    }
+    validate_update_paths(
+        executable,
+        staged_executable,
+        staged_map,
+        exit_lock,
+        &running_installer,
+    )?;
     let _exit_lock = wait_for_parent_exit(exit_lock)?;
     if let Some(map) = staged_map {
         let destination = executable
@@ -636,10 +618,59 @@ pub(crate) fn apply_staged_update(
             .join("map");
         copy_map_tree(map, &destination)?;
     }
-    replace_executable(&staged_executable, executable)?;
+    replace_executable(staged_executable, executable)?;
     Command::new(executable)
         .spawn()
         .map_err(|error| format!("Update installed but could not restart the app: {error}"))?;
+    Ok(())
+}
+
+fn validate_update_paths(
+    executable: &Path,
+    staged_executable: &Path,
+    staged_map: Option<&Path>,
+    exit_lock: &Path,
+    running_installer: &Path,
+) -> Result<(), String> {
+    let running_installer = fs::canonicalize(running_installer)
+        .map_err(|error| format!("Could not resolve update installer path: {error}"))?;
+    let staged_executable = fs::canonicalize(staged_executable)
+        .map_err(|error| format!("Could not resolve staged executable path: {error}"))?;
+    if !executable.is_absolute()
+        || executable.file_name() != running_installer.file_name()
+        || running_installer != staged_executable
+        || !executable.is_file()
+    {
+        return Err("Update installer received an invalid executable path.".to_owned());
+    }
+    let target = fs::canonicalize(executable)
+        .map_err(|error| format!("Could not resolve application executable path: {error}"))?;
+    if target == staged_executable {
+        return Err("Update installer cannot replace the staged executable.".to_owned());
+    }
+    let staged_parent = staged_executable.parent();
+    let stage_root = staged_parent.and_then(Path::parent);
+    if !exit_lock.is_absolute() {
+        return Err("Update installer received an invalid handoff lock path.".to_owned());
+    }
+    let exit_lock = fs::canonicalize(exit_lock)
+        .map_err(|error| format!("Could not resolve update handoff lock path: {error}"))?;
+    if !exit_lock.ends_with("application-exit.lock") || exit_lock.parent() != stage_root {
+        return Err("Update installer received an invalid handoff lock path.".to_owned());
+    }
+    if let Some(map) = staged_map {
+        if !map.is_absolute() {
+            return Err("Update installer received an invalid map path.".to_owned());
+        }
+        let map = fs::canonicalize(map)
+            .map_err(|error| format!("Could not resolve staged map path: {error}"))?;
+        if map.file_name() != Some(std::ffi::OsStr::new("map"))
+            || map.parent() != staged_parent
+            || !map.is_dir()
+        {
+            return Err("Update installer received an invalid map path.".to_owned());
+        }
+    }
     Ok(())
 }
 
@@ -1125,6 +1156,64 @@ mod tests {
             )
             .expect("read tile"),
             b"tile"
+        );
+    }
+
+    #[test]
+    fn installer_validates_paths_from_the_staged_update() {
+        use super::validate_update_paths;
+        use std::fs;
+
+        let temporary = tempfile::tempdir().expect("create test directory");
+        let stage = temporary.path().join("staged update");
+        let extracted = stage.join("extracted");
+        let map = extracted.join("map");
+        fs::create_dir_all(&map).expect("create staged map directory");
+        let executable = temporary.path().join("app.exe");
+        let staged_executable = extracted.join("app.exe");
+        let exit_lock = stage.join("application-exit.lock");
+        fs::write(&executable, b"old app").expect("write installed executable");
+        fs::write(&staged_executable, b"new app").expect("write staged executable");
+        fs::write(&exit_lock, []).expect("create handoff lock");
+        let running_installer = fs::canonicalize(&staged_executable).expect("resolve installer");
+
+        for staged_map in [Some(map.as_path()), None] {
+            validate_update_paths(
+                &executable,
+                &staged_executable,
+                staged_map,
+                &exit_lock,
+                &running_installer,
+            )
+            .expect("accept absolute paths as passed by the app");
+        }
+
+        let other_lock = temporary.path().join("application-exit.lock");
+        fs::write(&other_lock, []).expect("create lock outside staging directory");
+        assert_eq!(
+            validate_update_paths(
+                &executable,
+                &staged_executable,
+                Some(&map),
+                &other_lock,
+                &running_installer,
+            )
+            .expect_err("reject lock outside staging directory"),
+            "Update installer received an invalid handoff lock path."
+        );
+
+        let other_map = stage.join("map");
+        fs::create_dir(&other_map).expect("create map outside extracted directory");
+        assert_eq!(
+            validate_update_paths(
+                &executable,
+                &staged_executable,
+                Some(&other_map),
+                &exit_lock,
+                &running_installer,
+            )
+            .expect_err("reject map outside extracted directory"),
+            "Update installer received an invalid map path."
         );
     }
 

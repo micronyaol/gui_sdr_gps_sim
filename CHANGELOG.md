@@ -12,6 +12,7 @@ suffix is build metadata, not a separate feature release.
 
 ### Fixed
 
+- Fix Windows update installation rejecting valid staged paths.
 - Localize Russian status-bar error labels and the installer failure title, and clarify Russian tooltips.
 - Disable collapse controls on all application windows.
 - Prevent resizing the application window below 800 × 600 logical pixels.
