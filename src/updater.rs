@@ -754,39 +754,50 @@ pub(crate) fn show_update_controls(app: &mut crate::app::MyApp, ui: &mut egui::U
     ui.horizontal(|ui| {
         ui.label(tr_format!(
             ui,
-            "Version {} · Stable",
-            "Версия {} · Стабильная",
+            "Version {}",
+            "Версия {}",
             env!("CARGO_PKG_VERSION")
         ));
-        show_update_check_button(app, ui);
-        if matches!(&app.update_state.status, UpdateStatus::Checking) {
-            ui.label(crate::ui::language::tr(
+        show_update_check_action(app, ui);
+    });
+    show_update_status(app, ui);
+}
+
+fn show_update_check_action(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
+    use crate::ui::language::{tr, tr_format};
+
+    match app.update_state.status.clone() {
+        UpdateStatus::Available(release) => {
+            if ui
+                .button(tr(ui, "Download update", "Скачать обновление"))
+                .clicked()
+            {
+                app.update_state.start_download();
+            }
+            ui.label(tr_format!(
                 ui,
-                "Checking for updates…",
-                "Проверка обновлений…",
+                "{} available",
+                "Доступна версия {}",
+                release.tag.as_str()
             ));
-        } else {
-            match &app.update_state.status {
-                UpdateStatus::UpToDate => {
-                    ui.label(crate::ui::language::tr(
-                        ui,
-                        "Up to date",
-                        "Актуальная версия",
-                    ));
+            ui.hyperlink_to(
+                tr(ui, "Release notes", "Описание выпуска"),
+                release.url.as_str(),
+            );
+        }
+        status => {
+            show_update_check_button(app, ui);
+            match status {
+                UpdateStatus::Checking => {
+                    ui.label(tr(ui, "Checking for updates…", "Проверка обновлений…"));
                 }
-                UpdateStatus::Available(release) => {
-                    ui.label(crate::ui::language::tr_format!(
-                        ui,
-                        "Update {} available",
-                        "Доступно обновление {}",
-                        release.tag.as_str()
-                    ));
+                UpdateStatus::UpToDate => {
+                    ui.label(tr(ui, "Up to date", "Актуальная версия"));
                 }
                 _ => {}
             }
         }
-    });
-    show_update_status(app, ui);
+    }
 }
 
 fn show_update_status(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
@@ -800,10 +811,7 @@ fn show_update_status(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
                 "Проверка обновлений при запуске.",
             ));
         }
-        UpdateStatus::Checking | UpdateStatus::UpToDate => {}
-        UpdateStatus::Available(release) => {
-            show_available_update(&mut app.update_state, &release, ui);
-        }
+        UpdateStatus::Checking | UpdateStatus::UpToDate | UpdateStatus::Available(_) => {}
         UpdateStatus::Downloading {
             release,
             downloaded,
@@ -815,21 +823,6 @@ fn show_update_status(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
         UpdateStatus::Error(error) => {
             ui.colored_label(egui::Color32::RED, error);
         }
-    }
-}
-
-fn show_available_update(state: &mut UpdateState, release: &ReleaseInfo, ui: &mut egui::Ui) {
-    use crate::ui::language::tr;
-
-    ui.hyperlink_to(
-        tr(ui, "Release notes", "Описание выпуска"),
-        release.url.as_str(),
-    );
-    if ui
-        .button(tr(ui, "Download update", "Скачать обновление"))
-        .clicked()
-    {
-        state.start_download();
     }
 }
 
@@ -983,10 +976,39 @@ mod tests {
                 show_update_controls(&mut app, ui);
             });
         });
-        assert!(output.shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Update v1.2.8 available")
-        }));
-        assert!(!labels.iter().any(|label| label == "Application Updates"));
+        let available_labels: Vec<String> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            available_labels
+                .iter()
+                .any(|label| label == "v1.2.8 available")
+        );
+        assert!(
+            available_labels
+                .iter()
+                .any(|label| label == "Release notes")
+        );
+        assert!(
+            available_labels
+                .iter()
+                .any(|label| label == "Download update")
+        );
+        assert!(
+            !available_labels
+                .iter()
+                .any(|label| label == "Check for updates")
+        );
+        assert!(
+            !available_labels
+                .iter()
+                .any(|label| label == "Application Updates")
+        );
     }
 
     #[test]
