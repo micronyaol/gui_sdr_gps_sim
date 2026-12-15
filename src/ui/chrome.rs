@@ -69,6 +69,7 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 navigate(app, AppPage::ManageUmfRoutes);
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                show_info_button(ui);
                 let response = ui
                     .add_sized([ui.available_width(), 36.0], egui::Button::new(""))
                     .on_hover_text(tr(ui, "Theme", "Тема"));
@@ -100,6 +101,73 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 show_language_menu(app, ui);
             });
         });
+    show_about_window(ctx, language);
+}
+
+fn show_info_button(ui: &mut egui::Ui) -> egui::Response {
+    let margin = egui::Frame::side_top_panel(ui.style()).inner_margin;
+    ui.add_space(f32::from(margin.left - margin.bottom).max(0.0));
+    let label = tr(ui, "About", "О программе");
+    let response = ui
+        .add_sized([ui.available_width(), 36.0], egui::Button::new(""))
+        .on_hover_text(label);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let center = response.rect.center();
+    let stroke = egui::Stroke::new(1.7, ui.visuals().widgets.inactive.fg_stroke.color);
+    ui.painter().circle_stroke(center, 8.0, stroke);
+    ui.painter()
+        .circle_filled(center + egui::vec2(0.0, -4.0), 1.0, stroke.color);
+    ui.painter().line_segment(
+        [
+            center + egui::vec2(0.0, -1.0),
+            center + egui::vec2(0.0, 4.0),
+        ],
+        stroke,
+    );
+    if response.clicked() {
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(egui::Id::new("about_open"), true));
+    }
+    response
+}
+
+fn show_about_window(ctx: &egui::Context, language: Language) {
+    let id = egui::Id::new("about_open");
+    let mut open = ctx.data(|data| data.get_temp::<bool>(id).unwrap_or_default());
+    if open {
+        egui::Window::new(language.text("About", "О программе"))
+            .id(egui::Id::new("about_window"))
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add(
+                        egui::Image::new(egui::include_image!("../../assets/img/icon-256.png"))
+                            .fit_to_exact_size(egui::vec2(80.0, 80.0)),
+                    );
+                    ui.heading("GUI SDR GPS Simulator");
+                    ui.label(format!(
+                        "{} {}",
+                        language.text("Version", "Версия"),
+                        env!("CARGO_PKG_VERSION")
+                    ));
+                    ui.hyperlink_to("GitHub", "https://github.com/micronyaol/gui_sdr_gps_sim");
+                    ui.hyperlink_to(
+                        language.text("License: GPL-3.0-or-later", "Лицензия: GPL-3.0-or-later"),
+                        "https://github.com/micronyaol/gui_sdr_gps_sim/blob/main/LICENSE",
+                    );
+                    ui.hyperlink_to(
+                        language.text("Release notes", "История выпусков"),
+                        "https://github.com/micronyaol/gui_sdr_gps_sim/releases",
+                    );
+                    ui.hyperlink_to(
+                        language.text("Report an issue", "Сообщить о проблеме"),
+                        "https://github.com/micronyaol/gui_sdr_gps_sim/issues",
+                    );
+                });
+            });
+        ctx.data_mut(|data| data.insert_temp(id, open));
+    }
 }
 
 fn show_language_menu(app: &mut MyApp, ui: &mut egui::Ui) {
@@ -222,6 +290,7 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
         if current_mode == AppPage::SdrGpsSimulator {
             show_sdr_gps_header(app, ui);
         }
+
         egui::ScrollArea::vertical()
             .id_salt(format!("page_scroll_{current_mode:?}"))
             .auto_shrink([false; 2])
@@ -340,4 +409,61 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
                 }
             }); // ScrollArea
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Language, egui, show_about_window, show_info_button};
+
+    #[test]
+    fn info_button_has_equal_sidebar_and_bottom_margins() {
+        let ctx = egui::Context::default();
+        let _output = ctx.run(egui::RawInput::default(), |ctx| {
+            let panel = egui::SidePanel::left("test_nav")
+                .exact_width(44.0)
+                .show(ctx, |ui| {
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                        show_info_button(ui).rect
+                    })
+                    .inner
+                });
+            let left = panel.inner.left() - panel.response.rect.left();
+            let bottom = panel.response.rect.bottom() - panel.inner.bottom();
+            assert!((left - bottom).abs() < 0.01);
+        });
+    }
+
+    #[test]
+    fn about_window_shows_localized_version_only_when_open() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::new("about_open");
+        for (open, language, label) in [
+            (false, Language::English, "Version"),
+            (true, Language::English, "Version"),
+            (true, Language::Russian, "Версия"),
+        ] {
+            ctx.data_mut(|data| data.insert_temp(id, open));
+            let _output = ctx.run(egui::RawInput::default(), |ctx| {
+                show_about_window(ctx, language);
+            });
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                show_about_window(ctx, language);
+            });
+            let version = format!("{label} {}", env!("CARGO_PKG_VERSION"));
+            let shown = output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == version)
+            });
+            assert_eq!(shown, open);
+            for label in [
+                language.text("License: GPL-3.0-or-later", "Лицензия: GPL-3.0-or-later"),
+                language.text("Release notes", "История выпусков"),
+                language.text("Report an issue", "Сообщить о проблеме"),
+            ] {
+                let shown = output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)
+                });
+                assert_eq!(shown, open);
+            }
+        }
+    }
 }

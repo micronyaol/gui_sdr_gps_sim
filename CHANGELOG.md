@@ -22,6 +22,8 @@ suffix is build metadata, not a separate feature release.
 
 ### Added
 
+- An About window in the sidebar with the application version and links to GitHub,
+  the license, release notes and issue tracker.
 - Stable GitHub release checks with verified downloads and user-confirmed
   in-place installation from the application settings.
 - **RINEX Updates** can automatically download navigation data when the selected

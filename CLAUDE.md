@@ -222,6 +222,7 @@ These tests anchor their expectations to `grx` and the pseudorange — **never t
 **UI rendering pattern:**
 
 `eframe::App::update` delegates immediately to `ui::update(app, ctx)`, which renders:
+- The sidebar info button opens a localized About window with the app icon, Cargo version and links to GitHub, the license, release notes and issue tracker; its open state is transient.
 - `SidePanel` (left) — logo (click → Home) + four `nav_image_active_with_tooltip` buttons that set `app.current_mode`
 - `CentralPanel` — wraps all page content in a `ScrollArea::vertical()` (auto-scrolls when content exceeds window height), then dispatches on `app.current_mode`
 

@@ -62,6 +62,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 | Feature | Description |
 |---|---|
 | **Interface language** | Defaults to Russian for a Russian system locale, otherwise English. Use the **EN/RU** button in the left sidebar to change it; the choice is saved. |
+| **About** | Use the info button below the theme selector to see the app version and links to GitHub, the license, release notes, and issue tracker. |
 | **Portable settings** | By default, settings are stored beside the executable and existing per-user settings are migrated on first launch. Switch to per-user settings in GPS Simulator → Settings. |
 | **Initial map view** | On first launch, the app requests an approximate location from `https://ipwho.is/` to center its maps. The service receives your IP address. Simulation coordinates are not changed. If the lookup fails, it retries at the next launch. |
 | **Offline maps** | Download a global overview and regional map detail for offline use. The app shows download progress and map freshness; platform builds bundle the global overview. Map downloads stop when the app closes, without waiting for stalled tile requests. |
