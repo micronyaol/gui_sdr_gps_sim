@@ -44,7 +44,9 @@ pub fn update(app: &mut MyApp, root_ui: &mut egui::Ui) {
                 (viewport.maximized == Some(true))
                     .then_some((viewport.monitor_size?, viewport.outer_rect?))
             });
-            if let Some((monitor, outer)) = geometry {
+            if let Some((monitor, outer)) = geometry.filter(|(monitor, _)| {
+                monitor.x.is_finite() && monitor.y.is_finite() && monitor.x > 0.0 && monitor.y > 0.0
+            }) {
                 let size = egui::vec2((monitor.x * 0.7).min(1100.0), (monitor.y * 0.7).min(750.0));
                 let position = outer.min + (monitor - size) * 0.5;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
@@ -54,6 +56,33 @@ pub fn update(app: &mut MyApp, root_ui: &mut egui::Ui) {
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
+        }
+    } else if !app.restored_window_size_checked {
+        let geometry = ctx.input(|input| {
+            let viewport = input.viewport();
+            if viewport.minimized == Some(true) || viewport.maximized == Some(true) {
+                return None;
+            }
+            let monitor = viewport.monitor_size?;
+            if !monitor.x.is_finite()
+                || !monitor.y.is_finite()
+                || monitor.x <= 0.0
+                || monitor.y <= 0.0
+            {
+                return None;
+            }
+            Some((viewport.inner_rect?.size(), monitor))
+        });
+        if let Some((size, monitor)) = geometry {
+            if let Some(corrected) = corrected_window_size(size, monitor) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(corrected));
+            }
+            app.restored_window_size_checked = true;
+        } else if ctx.input(|input| {
+            let viewport = input.viewport();
+            viewport.minimized != Some(true) && viewport.maximized != Some(true)
+        }) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
     if let Some(rx) = &app.location_lookup {
@@ -343,6 +372,15 @@ pub fn update(app: &mut MyApp, root_ui: &mut egui::Ui) {
     show_central_panel(app, root_ui);
 }
 
+fn corrected_window_size(size: egui::Vec2, monitor: egui::Vec2) -> Option<egui::Vec2> {
+    let minimum = egui::vec2(800.0, 600.0).min(monitor);
+    if size.x < minimum.x || size.y < minimum.y {
+        Some(size.max(minimum))
+    } else {
+        None
+    }
+}
+
 fn poll_map_download(app: &mut MyApp, ctx: &egui::Context) {
     use crate::offline_map::MapDownloadEvent;
 
@@ -597,6 +635,27 @@ mod tests {
         app::Language,
         simulator::{SimOutputType, SimState},
     };
+
+    #[test]
+    fn undersized_restored_window_is_repaired_without_changing_normal_sizes() {
+        let monitor = egui::vec2(1920.0, 1080.0);
+        assert_eq!(
+            super::corrected_window_size(egui::vec2(64.0, 64.0), monitor),
+            Some(egui::vec2(800.0, 600.0))
+        );
+        assert_eq!(
+            super::corrected_window_size(egui::vec2(1000.0, 500.0), monitor),
+            Some(egui::vec2(1000.0, 600.0))
+        );
+        assert_eq!(
+            super::corrected_window_size(egui::vec2(1100.0, 750.0), monitor),
+            None
+        );
+        assert_eq!(
+            super::corrected_window_size(egui::vec2(640.0, 480.0), egui::vec2(640.0, 480.0)),
+            None
+        );
+    }
 
     #[test]
     fn static_labels_do_not_support_text_selection() {

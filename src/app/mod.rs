@@ -122,6 +122,8 @@ pub struct MyApp {
     pub(crate) initial_window_fit_v2_done: bool,
     #[serde(skip)]
     pub(crate) initial_window_fit_started: bool,
+    #[serde(skip)]
+    pub(crate) restored_window_size_checked: bool,
 
     /// Currently visible page.
     pub current_mode: AppPage,
@@ -589,6 +591,7 @@ impl Default for MyApp {
             initial_map_lookup_pending: false,
             initial_window_fit_v2_done: false,
             initial_window_fit_started: false,
+            restored_window_size_checked: false,
             current_mode: AppPage::SdrGpsSimulator,
             waypoints: Vec::new(),
             waypoints_loaded: false,
