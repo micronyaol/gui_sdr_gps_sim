@@ -17,7 +17,7 @@ use eframe::egui;
 
 use crate::app::{AppStatus, MyApp, RinexDownloadEvent, UiError};
 use crate::ui::chrome::{show_central_panel, show_nav_panel};
-use crate::ui::language::{language as ui_language, tr};
+use crate::ui::language::{language as ui_language, tr, tr_format};
 use crate::ui::widgets::status_message;
 
 /// Main render entry point — called every frame from `eframe::App::update`.
@@ -26,6 +26,7 @@ use crate::ui::widgets::status_message;
     reason = "top-level update polls multiple independent background tasks and then delegates to page renderers"
 )]
 pub fn update(app: &mut MyApp, ctx: &egui::Context) {
+    disable_static_text_selection(ctx);
     app.clear_missing_rinex();
     app.update_state.poll();
     if app.update_state.is_busy() {
@@ -437,7 +438,7 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         }
                         status_message(
                             ui,
-                            format!("Map: {}", error.text(lang)),
+                            tr_format!(ui, "Map: {}", "Карта: {}", error.text(lang)),
                             egui::Color32::RED,
                         );
                         has_status = true;
@@ -448,7 +449,12 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         }
                         status_message(
                             ui,
-                            format!("Route import: {}", error.text(lang)),
+                            tr_format!(
+                                ui,
+                                "Route import: {}",
+                                "Импорт маршрута: {}",
+                                error.text(lang)
+                            ),
                             egui::Color32::RED,
                         );
                         has_status = true;
@@ -459,7 +465,7 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
                         }
                         status_message(
                             ui,
-                            format!("Route: {}", error.text(lang)),
+                            tr_format!(ui, "Route: {}", "Маршрут: {}", error.text(lang)),
                             egui::Color32::RED,
                         );
                     }
@@ -566,6 +572,10 @@ fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
     }
 }
 
+fn disable_static_text_selection(ctx: &egui::Context) {
+    ctx.style_mut(|style| style.interaction.selectable_labels = false);
+}
+
 pub(crate) fn dispose_map_tiles(tiles: &mut Option<walkers::HttpTiles>) {
     if let Some(tiles) = tiles.take() {
         drop_on_background_thread(tiles);
@@ -578,12 +588,27 @@ fn drop_on_background_thread<T: Send + 'static>(value: T) {
 
 #[cfg(test)]
 mod tests {
-    use super::{egui, show_status_bar};
+    use super::{disable_static_text_selection, egui, show_status_bar};
     use crate::{
         MyApp,
         app::Language,
         simulator::{SimOutputType, SimState},
     };
+
+    #[test]
+    fn static_labels_do_not_support_text_selection() {
+        let context = egui::Context::default();
+        let mut label_sense = None;
+        let _output = context.run(egui::RawInput::default(), |ctx| {
+            disable_static_text_selection(ctx);
+            egui::CentralPanel::default().show(ctx, |ui| {
+                label_sense = Some(ui.label("Static text").sense);
+            });
+        });
+
+        let sense = label_sense.expect("label should render");
+        assert!(!sense.senses_drag());
+    }
 
     #[test]
     fn background_disposal_does_not_block_the_caller() -> Result<(), Box<dyn std::error::Error>> {
@@ -645,6 +670,48 @@ mod tests {
             egui::Shape::Text(text) => text.galley.text() != "Ready",
             _ => true,
         }));
+    }
+
+    #[test]
+    fn status_bar_translates_error_prefixes_when_the_language_changes() {
+        let context = egui::Context::default();
+        let mut app = MyApp {
+            map_error: Some(crate::app::UiError::new("download failed", "сбой загрузки")),
+            draw_route_status: Some(crate::app::UiError::new("invalid file", "неверный файл")),
+            status: super::AppStatus::Error(crate::app::UiError::new(
+                "missing name",
+                "нет названия",
+            )),
+            ..MyApp::default()
+        };
+        for (language, expected) in [
+            (
+                Language::English,
+                [
+                    "Map: download failed",
+                    "Route import: invalid file",
+                    "Route: missing name",
+                ],
+            ),
+            (
+                Language::Russian,
+                [
+                    "Карта: сбой загрузки",
+                    "Импорт маршрута: неверный файл",
+                    "Маршрут: нет названия",
+                ],
+            ),
+        ] {
+            crate::ui::language::set_language(&context, language);
+            let output = context.run(egui::RawInput::default(), |ctx| {
+                show_status_bar(&mut app, ctx);
+            });
+            for label in expected {
+                assert!(output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)
+                }), "missing status label: {label}");
+            }
+        }
     }
 
     #[test]

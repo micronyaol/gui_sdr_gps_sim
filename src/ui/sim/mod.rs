@@ -247,7 +247,10 @@ fn show_status(ui: &mut egui::Ui, state: &SimState, mode: SimTab, paused: bool) 
 
     if let Some(error) = &state.error {
         ui.horizontal(|ui| {
-            ui.colored_label(Color32::RED, error);
+            ui.colored_label(
+                Color32::RED,
+                crate::ui::language::diagnostic_text(ui, error, "Технические подробности").as_ref(),
+            );
             if ui
                 .small_button(tr(ui, "Copy", "Копировать"))
                 .on_hover_text(tr(

@@ -7,7 +7,7 @@ fn main() -> eframe::Result {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|arg| arg == "--apply-update") {
         let result = (|| {
-            if args.len() != 6 {
+            if !matches!(args.len(), 6 | 7) {
                 return Err("Invalid update installer arguments.".to_owned());
             }
             let path = |index: usize| {
@@ -33,8 +33,9 @@ fn main() -> eframe::Result {
         })();
         if let Err(error) = result {
             log::error!("Update installation failed: {error}");
+            let language = args.get(6).and_then(|arg| arg.to_str());
             rfd::MessageDialog::new()
-                .set_title("Update installation failed")
+                .set_title(gui_sdr_gps_sim::update_install_error_title(language))
                 .set_description(&error)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -133,5 +134,17 @@ mod tests {
     fn window_has_usable_minimum_size() {
         let viewport = super::window_viewport();
         assert_eq!(viewport.min_inner_size, Some(egui::vec2(800.0, 600.0)));
+    }
+
+    #[test]
+    fn installer_error_title_uses_the_language_passed_by_the_app() {
+        assert_eq!(
+            gui_sdr_gps_sim::update_install_error_title(Some("ru")),
+            "Не удалось установить обновление"
+        );
+        assert_eq!(
+            gui_sdr_gps_sim::update_install_error_title(Some("en")),
+            "Update installation failed"
+        );
     }
 }

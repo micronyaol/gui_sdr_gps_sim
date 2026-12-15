@@ -12,6 +12,8 @@ suffix is build metadata, not a separate feature release.
 
 ### Fixed
 
+- Localize Russian status-bar error labels and the installer failure title, and clarify Russian tooltips.
+- Disable collapse controls on all application windows.
 - Prevent resizing the application window below 800 × 600 logical pixels.
 - Fixed a startup crash when the window initially reports zero width.
 - Reject invalid route speeds, unsafe route names and invalid simulator coordinates.
@@ -32,6 +34,7 @@ suffix is build metadata, not a separate feature release.
 
 ### Changed
 
+- Disable text selection on static UI labels while preserving editable text fields.
 - Closing the app now cancels an in-progress offline-map download instead of
   leaving its worker running on a slow or unavailable network.
 - Closing the app no longer waits for stalled map tile or background runtime

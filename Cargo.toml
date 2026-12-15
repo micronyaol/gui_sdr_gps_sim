@@ -1,6 +1,6 @@
 [package]
 name = "gui_sdr_gps_sim"
-version = "1.3.3+63"
+version = "1.3.6+64"
 authors = ["Okiedocus"]
 edition = "2024"
 include = ["LICENSE", "**/*.rs", "Cargo.toml", "assets/img/icon.ico", "assets/img/icon-256.png"]

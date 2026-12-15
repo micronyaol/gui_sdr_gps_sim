@@ -69,4 +69,15 @@ pub fn apply_staged_update(
     updater::apply_staged_update(executable, staged_executable, staged_map, exit_lock)
 }
 
+/// Localizes the installer error title using the language received from the app
+/// or the system locale when no language was supplied.
+pub fn update_install_error_title(language: Option<&str>) -> &'static str {
+    language
+        .map_or_else(app::Language::default, app::Language::from_locale)
+        .text(
+            "Update installation failed",
+            "Не удалось установить обновление",
+        )
+}
+
 pub use portable::prepare_persistence_path;

@@ -1,5 +1,7 @@
 //! Application language and helpers for translating UI text at render time.
 
+use std::borrow::Cow;
+
 use eframe::egui;
 
 use crate::app::Language;
@@ -18,6 +20,17 @@ pub(crate) fn language(ui: &egui::Ui) -> Language {
 
 pub(crate) fn tr(ui: &egui::Ui, english: &'static str, russian: &'static str) -> &'static str {
     language(ui).text(english, russian)
+}
+
+pub(crate) fn diagnostic_text<'a>(
+    ui: &egui::Ui,
+    detail: &'a str,
+    russian_context: &str,
+) -> Cow<'a, str> {
+    match language(ui) {
+        Language::English => Cow::Borrowed(detail),
+        Language::Russian => Cow::Owned(format!("{russian_context}: {detail}")),
+    }
 }
 
 macro_rules! tr_format {
@@ -93,5 +106,23 @@ mod tests {
                 assert_eq!(point_count(ui, 114, true), "Загружено: 114 точек");
             });
         });
+    }
+
+    #[test]
+    fn update_error_keeps_its_detail_when_displayed_in_russian() {
+        let context = egui::Context::default();
+        set_language(&context, Language::Russian);
+        let mut app = MyApp::default();
+        app.update_state.status =
+            crate::updater::UpdateStatus::Error("Connection timed out".to_owned());
+        let output = context.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                crate::updater::show_update_controls(&mut app, ui);
+            });
+        });
+        assert!(output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text)
+                if text.galley.text() == "Ошибка обновления: Connection timed out")
+        }));
     }
 }

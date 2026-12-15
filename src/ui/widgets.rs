@@ -7,6 +7,15 @@ use eframe::egui;
 
 use crate::ui::language::{tr, tr_format};
 
+/// Creates an application window with a non-collapsible title bar.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "This is the single approved constructor for application windows."
+)]
+pub(crate) fn app_window<'open>(title: impl Into<egui::WidgetText>) -> egui::Window<'open> {
+    egui::Window::new(title).collapsible(false)
+}
+
 pub(crate) fn status_message(
     ui: &mut egui::Ui,
     text: impl Into<egui::RichText>,

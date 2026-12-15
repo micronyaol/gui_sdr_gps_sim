@@ -15,6 +15,8 @@ use fs2::FileExt as _;
 use semver::Version;
 use sha2::{Digest as _, Sha256};
 
+use crate::app::Language;
+
 const RELEASES_LATEST_URL: &str =
     "https://api.github.com/repos/micronyaol/gui_sdr_gps_sim/releases/latest";
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
@@ -205,7 +207,7 @@ impl UpdateState {
         )
     }
 
-    pub(crate) fn launch_installer(&mut self) -> Result<(), String> {
+    pub(crate) fn launch_installer(&mut self, language: Language) -> Result<(), String> {
         let UpdateStatus::Ready(update) = &self.status else {
             return Err("No downloaded update is ready to install.".to_owned());
         };
@@ -226,7 +228,8 @@ impl UpdateState {
             .arg(executable)
             .arg(&update.executable)
             .arg(update.map.as_deref().unwrap_or_else(|| Path::new("-")))
-            .arg(&lock_path);
+            .arg(&lock_path)
+            .arg(language.text("en", "ru"));
         command
             .spawn()
             .map_err(|error| format!("Could not start the update installer: {error}"))?;
@@ -801,7 +804,7 @@ fn show_update_check_action(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
 }
 
 fn show_update_status(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
-    use crate::ui::language::tr;
+    use crate::ui::language::{diagnostic_text, tr};
 
     match app.update_state.status.clone() {
         UpdateStatus::Idle => {
@@ -821,7 +824,10 @@ fn show_update_status(app: &mut crate::app::MyApp, ui: &mut egui::Ui) {
             show_ready_update(&mut app.update_state, &update, ui);
         }
         UpdateStatus::Error(error) => {
-            ui.colored_label(egui::Color32::RED, error);
+            ui.colored_label(
+                egui::Color32::RED,
+                diagnostic_text(ui, &error, "Ошибка обновления").as_ref(),
+            );
         }
     }
 }
@@ -880,7 +886,7 @@ fn show_ready_update(state: &mut UpdateState, update: &ReadyUpdate, ui: &mut egu
         .button(tr(ui, "Restart to install", "Перезапустить и установить"))
         .clicked()
     {
-        match state.launch_installer() {
+        match state.launch_installer(crate::ui::language::language(ui)) {
             Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
             Err(error) => state.status = UpdateStatus::Error(error),
         }

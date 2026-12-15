@@ -9,6 +9,7 @@ use crate::ui::library::show_routes_page;
 use crate::ui::route::show_create_route_page;
 use crate::ui::sim::{show_sdr_gps_header, show_sdr_gps_page};
 use crate::ui::waypoints::show_waypoints_page;
+use crate::ui::widgets::app_window;
 use crate::waypoint::WaypointEntry;
 
 pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
@@ -50,8 +51,9 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 language.text(
                     "Manage Waypoints — store and organise named geographic coordinates \
                  to use as route endpoints or static simulation positions.",
-                    "Путевые точки — сохранение именованных координат \
-                 для маршрутов или статической симуляции.",
+                    "Путевые точки — сохраняйте и упорядочивайте именованные координаты, \
+                 чтобы использовать их как начальные и конечные точки маршрутов \
+                 или как положение приёмника в статическом режиме.",
                 ),
             ) {
                 navigate(app, AppPage::ManageWaypoints);
@@ -135,7 +137,7 @@ fn show_about_window(ctx: &egui::Context, language: Language) {
     let id = egui::Id::new("about_open");
     let mut open = ctx.data(|data| data.get_temp::<bool>(id).unwrap_or_default());
     if open {
-        egui::Window::new(language.text("About", "О программе"))
+        app_window(language.text("About", "О программе"))
             .id(egui::Id::new("about_window"))
             .open(&mut open)
             .resizable(false)
@@ -465,5 +467,54 @@ mod tests {
                 assert_eq!(shown, open);
             }
         }
+    }
+
+    #[test]
+    fn about_window_does_not_collapse_from_title_bar_button() {
+        let ctx = egui::Context::default();
+        let open_id = egui::Id::new("about_open");
+        ctx.data_mut(|data| data.insert_temp(open_id, true));
+
+        let input = |events| egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let render = |events| {
+            ctx.run(input(events), |ctx| {
+                show_about_window(ctx, Language::English);
+            })
+        };
+
+        drop(render(Vec::new()));
+        drop(render(Vec::new()));
+
+        let rect = egui::AreaState::load(&ctx, egui::Id::new("about_window"))
+            .expect("About window area should exist")
+            .rect();
+        let button_pos = egui::pos2(rect.left() + 20.0, rect.top() + 25.0);
+        drop(render(vec![
+            egui::Event::PointerMoved(button_pos),
+            egui::Event::PointerButton {
+                pos: button_pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]));
+        let output = render(vec![egui::Event::PointerButton {
+            pos: button_pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+
+        let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
+        assert!(output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == version)
+        }));
     }
 }

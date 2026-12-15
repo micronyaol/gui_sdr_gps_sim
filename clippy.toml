@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "egui::Window::new", reason = "Use crate::ui::widgets::app_window to keep all application windows non-collapsible." },
+]

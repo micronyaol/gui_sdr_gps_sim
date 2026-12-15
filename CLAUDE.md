@@ -222,7 +222,9 @@ These tests anchor their expectations to `grx` and the pseudorange — **never t
 **UI rendering pattern:**
 
 `eframe::App::update` delegates immediately to `ui::update(app, ctx)`, which renders:
+- Static labels are non-selectable globally; editable text fields retain normal selection.
 - The sidebar info button opens a localized About window with the app icon, Cargo version and links to GitHub, the license, release notes and issue tracker; its open state is transient.
+- Pass the selected interface language to the update installer. Localize error context and labels while preserving raw technical diagnostics for troubleshooting.
 - `SidePanel` (left) — logo (click → Home) + four `nav_image_active_with_tooltip` buttons that set `app.current_mode`
 - `CentralPanel` — wraps all page content in a `ScrollArea::vertical()` (auto-scrolls when content exceeds window height), then dispatches on `app.current_mode`
 
@@ -233,6 +235,7 @@ Because egui closures hold borrows, mutations triggered by button clicks are **d
 Page functions live in one module per page and are `pub(crate)`; the actions structs' fields are `pub(crate)` too, because `ui::chrome::show_central_panel` applies them after the page closure returns.
 
 **UI helpers in `ui/widgets.rs`:**
+- Create every in-app egui window with `app_window()`; it disables title-bar collapsing, and Clippy rejects direct `egui::Window::new()` calls.
 - `page_heading(ui, title)` — renders a large heading + separator used at the top of every page
 - `section_title(ui, text)` — bold 13 px label used for group headers within a page
 - `nav_image_active_with_tooltip(ui, src, active, tooltip)` — nav button with blue left accent when active

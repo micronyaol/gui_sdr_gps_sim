@@ -4,7 +4,7 @@ use eframe::egui;
 
 use crate::app::MyApp;
 use crate::ui::language::{tr, tr_format};
-use crate::ui::widgets::{group_full_width, section_title};
+use crate::ui::widgets::{app_window, group_full_width, section_title};
 
 #[expect(
     clippy::too_many_lines,
@@ -323,7 +323,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                     ));
                 ui.text_edit_singleline(&mut app.sim_start_time).on_hover_text(tr(ui,
                     "Default: now · YYYY/MM/DD,hh:mm:ss  ·  leave empty for ephemeris start",
-                    "По умолчанию: сейчас · YYYY/MM/DD,hh:mm:ss · пустое поле: время эфемерид",
+                    "По умолчанию: now (текущее время UTC) · YYYY/MM/DD,hh:mm:ss · пустое поле: время эфемерид",
                 ));
                 if ui
                     .small_button(tr(ui, "Now", "Сейчас"))
@@ -417,7 +417,7 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 ui.label(tr(ui, "PPB correction:", "Поправка частоты (ppb):"))
                     .on_hover_text(tr(ui, "Oscillator offset in parts-per-billion. Positive = runs fast → shifts signal frequency down.",
-                        "Отклонение частоты генератора в миллиардных долях. Положительная поправка снижает частоту сигнала."));
+                        "Отклонение частоты генератора в миллиардных долях. Положительное значение означает, что частота генератора выше номинальной; частота сигнала при этом снижается."));
                 ui.add(
                     egui::DragValue::new(&mut app.sim_ppb)
                         .range(-500_i32..=500_i32)
@@ -725,7 +725,7 @@ fn show_rinex_sources(app: &mut MyApp, ui: &egui::Ui) {
             * 0.5
     });
     let content_width = (max_width - 32.0).max(0.0);
-    egui::Window::new(tr(
+    app_window(tr(
         ui,
         "Navigation Data Sources",
         "Источники навигационных данных",
