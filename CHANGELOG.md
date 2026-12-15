@@ -35,6 +35,7 @@ suffix is build metadata, not a separate feature release.
 
 ### Changed
 
+- Trim unused dependency features to reduce executable size.
 - Disable text selection on static UI labels while preserving editable text fields.
 - Closing the app now cancels an in-progress offline-map download instead of
   leaving its worker running on a slow or unavailable network.

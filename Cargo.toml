@@ -1,6 +1,6 @@
 [package]
 name = "gui_sdr_gps_sim"
-version = "1.3.6+64"
+version = "1.4.0+65"
 authors = ["Okiedocus"]
 edition = "2024"
 include = ["LICENSE", "**/*.rs", "Cargo.toml", "assets/img/icon.ico", "assets/img/icon-256.png"]
@@ -22,10 +22,10 @@ eframe = { version = "0.33.0", default-features = false, features = [
     "x11",           # To support older Linux distributions (restores one of the default features)
 ] }
 log = "0.4.27"
-egui_extras = { version = "0.33.3", features = ["all_loaders", "serde", "chrono"]  }
+egui_extras = { version = "0.33.3", features = ["image"] }
 geo = "0.32.0"
-reqwest = { version = "0.13.1", features = ["json", "stream"] }
-tokio = { version = "1.49.0", features = ["full"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["charset", "http2", "json", "rustls-tls-native-roots", "system-proxy"] }
+tokio = { version = "1.49.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 fs2 = "0.4"
 semver = "1"
 sha2 = "0.10"

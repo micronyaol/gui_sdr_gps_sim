@@ -470,6 +470,30 @@ mod tests {
     }
 
     #[test]
+    fn about_window_loads_its_embedded_icon() {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        ctx.data_mut(|data| data.insert_temp(egui::Id::new("about_open"), true));
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                show_about_window(ctx, Language::English);
+            });
+            if output.textures_delta.set.iter().any(|(id, delta)| {
+                *id != egui::TextureId::default() && delta.image.size() == [256, 256]
+            }) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "About icon did not load"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
     fn about_window_does_not_collapse_from_title_bar_button() {
         let ctx = egui::Context::default();
         let open_id = egui::Id::new("about_open");
