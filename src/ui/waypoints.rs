@@ -39,12 +39,12 @@ pub(crate) fn show_waypoints_page(app: &mut MyApp, ui: &mut egui::Ui) -> Waypoin
                     egui::Color32::from_rgb(70, 150, 255),
                 ));
             }
-            if let Ok(coords) = crate::geo::parse_coords(&app.new_waypoint_coords) {
-                if let [lat, lon, ..] = coords.as_slice() {
-                    if (-90.0..=90.0).contains(lat) && (-180.0..=180.0).contains(lon) {
-                        markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
-                    }
-                }
+            if let Ok(coords) = crate::geo::parse_coords(&app.new_waypoint_coords)
+                && let [lat, lon, ..] = coords.as_slice()
+                && (-90.0..=90.0).contains(lat)
+                && (-180.0..=180.0).contains(lon)
+            {
+                markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
             }
             ensure_wp_map_tiles(app, ui.ctx());
             show_wp_map_widget(

@@ -92,11 +92,11 @@ impl CbocTables {
                         a6 += if k % 2 == 1 { -len } else { len };
                     }
                 }
-                if let (Some(rb), Some(rc)) = (b.get_mut(j), c.get_mut(j)) {
-                    if let (Some(sb), Some(sc)) = (rb.get_mut(n), rc.get_mut(n)) {
-                        *sb = ((alpha * a1 + beta * a6) / w) as f32;
-                        *sc = ((alpha * a1 - beta * a6) / w) as f32;
-                    }
+                if let (Some(rb), Some(rc)) = (b.get_mut(j), c.get_mut(j))
+                    && let (Some(sb), Some(sc)) = (rb.get_mut(n), rc.get_mut(n))
+                {
+                    *sb = ((alpha * a1 + beta * a6) / w) as f32;
+                    *sc = ((alpha * a1 - beta * a6) / w) as f32;
                 }
             }
         }

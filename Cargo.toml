@@ -1,30 +1,31 @@
 [package]
 name = "gui_sdr_gps_sim"
-version = "1.4.0+65"
+version = "1.4.2+66"
 authors = ["Okiedocus"]
 edition = "2024"
 include = ["LICENSE", "**/*.rs", "Cargo.toml", "assets/img/icon.ico", "assets/img/icon-256.png"]
 license = "GPL-3.0-or-later"
-rust-version = "1.88"
+rust-version = "1.95"
 
 [package.metadata.docs.rs]
 all-features = true
 targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
-egui = "0.33.0"
-eframe = { version = "0.33.0", default-features = false, features = [
+egui = { version = "0.36.2", default-features = false }
+eframe = { version = "0.36.2", default-features = false, features = [
     "accesskit",     # Make egui compatible with screen readers. NOTE: adds a lot of dependencies.
-    "default_fonts", # Embed the default egui fonts.
-    "glow",          # Use the glow rendering backend. Alternative: "wgpu".
+    "links",
     "persistence",   # Enable restoring app state when restarting the app.
+    "wgpu",          # Required by walkers' vector tile renderer.
     "wayland",       # To support Linux (and CI)
     "x11",           # To support older Linux distributions (restores one of the default features)
 ] }
 log = "0.4.27"
-egui_extras = { version = "0.33.3", features = ["image"] }
-geo = "0.32.0"
-reqwest = { version = "0.12.28", default-features = false, features = ["charset", "http2", "json", "rustls-tls-native-roots", "system-proxy"] }
+egui_extras = { version = "0.36.2", features = ["image", "svg"] }
+epaint_default_fonts = "0.36.2"
+geo = "0.33.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["charset", "http2", "json", "rustls", "system-proxy"] }
 tokio = { version = "1.49.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 fs2 = "0.4"
 semver = "1"
@@ -38,7 +39,7 @@ serde_json = "1.0.149"
 ron = "0.11"
 sys-locale = "0.3"
 tempfile = "3"
-walkers = { version = "0.52", features = ["mvt", "serde"] }
+walkers = { version = "0.60", features = ["mvt", "serde"] }
 env_logger = "0.11.8"
 rfd = "0.15"
 suppaftp = { version = "6", default-features = false, features = ["native-tls"] }
@@ -138,7 +139,7 @@ doc_comment_double_space_linebreaks = "warn"
 doc_link_with_quotes = "warn"
 doc_markdown = "warn"
 elidable_lifetime_names = "warn"
-empty_enum = "warn"
+empty_enums = "warn"
 empty_enum_variants_with_brackets = "warn"
 empty_line_after_outer_attr = "warn"
 enum_glob_use = "warn"
@@ -252,7 +253,6 @@ string_add = "warn"
 string_add_assign = "warn"
 string_lit_as_bytes = "warn"
 string_lit_chars_any = "warn"
-string_to_string = "warn"
 suspicious_command_arg_space = "warn"
 suspicious_xor_used_as_pow = "warn"
 todo = "warn"
@@ -262,7 +262,7 @@ trailing_empty_array = "warn"
 trait_duplication_in_bounds = "warn"
 transmute_ptr_to_ptr = "warn"
 tuple_array_conversions = "warn"
-unchecked_duration_subtraction = "warn"
+unchecked_time_subtraction = "warn"
 undocumented_unsafe_blocks = "warn"
 unimplemented = "warn"
 uninhabited_references = "warn"

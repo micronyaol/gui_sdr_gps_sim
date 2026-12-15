@@ -141,10 +141,10 @@ impl MyApp {
         };
         for ext in ["csv", "geojson"] {
             let path = route_dir.join(format!("{name}.{ext}"));
-            if path.exists() {
-                if let Err(e) = std::fs::remove_file(&path) {
-                    log::warn!("Failed to delete {}: {e}", path.display());
-                }
+            if path.exists()
+                && let Err(e) = std::fs::remove_file(&path)
+            {
+                log::warn!("Failed to delete {}: {e}", path.display());
             }
         }
         true

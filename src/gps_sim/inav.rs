@@ -336,7 +336,7 @@ impl InavMessage {
         for (k, &base) in PAGE_WORD.iter().enumerate() {
             let gp = g0.add_secs(-1.0 + 2.0 * k as f64);
             let tow = (gp.sec + 0.5) as u64;
-            let wt = if matches!(base, 7 | 8) && sfid % 2 == 0 {
+            let wt = if matches!(base, 7 | 8) && sfid.is_multiple_of(2) {
                 base + 2
             } else {
                 base

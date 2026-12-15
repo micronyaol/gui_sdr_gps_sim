@@ -295,10 +295,6 @@ fn compute_range_core(
     };
     let range = d - SPEED_OF_LIGHT * state.clk_bias + iono_m + trop_m;
 
-    #[expect(
-        clippy::tuple_array_conversions,
-        reason = "az and el are plain f64 locals, not a tuple being converted"
-    )]
     Some(RangeResult {
         g: grx,
         range,

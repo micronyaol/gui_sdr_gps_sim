@@ -841,16 +841,18 @@ pub(crate) fn sim_file_row(
 #[cfg(test)]
 mod tests {
     use super::{show_sample_rate_controls, show_sim_settings_tab};
+    use crate::ui::fonts::run_test_ui;
     use crate::{MyApp, simulator::SimOutputType};
     use eframe::egui;
 
     fn renders_hackrf_settings(output_type: SimOutputType) -> bool {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         let mut app = MyApp {
             sim_output_type: output_type,
             ..MyApp::default()
         };
-        let output = context.run(
+        let output = run_test_ui(
+            &context,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -858,8 +860,8 @@ mod tests {
                 )),
                 ..egui::RawInput::default()
             },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            |root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
                     show_sim_settings_tab(&mut app, ui);
                 });
             },
@@ -887,13 +889,13 @@ mod tests {
 
     #[test]
     fn portapack_sample_rate_controls_share_hackrf_auto_rate() {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         let mut app = MyApp {
             sim_output_type: SimOutputType::PortaPackC8,
             ..MyApp::default()
         };
-        let output = context.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 show_sample_rate_controls(&mut app, ui);
             });
         });

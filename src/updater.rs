@@ -947,6 +947,7 @@ mod tests {
     use super::{
         Version, accepted_archive_path, release_version, show_update_controls, wait_for_parent_exit,
     };
+    use crate::ui::fonts::run_test_ui;
     use fs2::FileExt as _;
     use std::{fs::OpenOptions, path::Path, thread, time::Duration};
 
@@ -964,11 +965,11 @@ mod tests {
 
     #[test]
     fn update_check_is_rendered_inline_without_an_updates_section() {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         let mut app = crate::MyApp::default();
         app.update_state.status = super::UpdateStatus::Checking;
-        let output = context.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 show_update_controls(&mut app, ui);
             });
         });
@@ -989,8 +990,8 @@ mod tests {
         );
 
         app.update_state.status = super::UpdateStatus::UpToDate;
-        let output = context.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 show_update_controls(&mut app, ui);
             });
         });
@@ -1008,8 +1009,8 @@ mod tests {
                 size: 1,
             },
         });
-        let output = context.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 show_update_controls(&mut app, ui);
             });
         });

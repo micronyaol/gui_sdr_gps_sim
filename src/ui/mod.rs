@@ -6,6 +6,7 @@
 //! [`widgets`] for helpers shared between pages.
 
 pub(crate) mod chrome;
+pub(crate) mod fonts;
 pub(crate) mod language;
 pub(crate) mod library;
 pub(crate) mod route;
@@ -20,13 +21,13 @@ use crate::ui::chrome::{show_central_panel, show_nav_panel};
 use crate::ui::language::{language as ui_language, tr, tr_format};
 use crate::ui::widgets::status_message;
 
-/// Main render entry point — called every frame from `eframe::App::update`.
+/// Main render entry point, called every frame by `eframe::App::ui`.
 #[expect(
     clippy::too_many_lines,
     reason = "top-level update polls multiple independent background tasks and then delegates to page renderers"
 )]
-pub fn update(app: &mut MyApp, ctx: &egui::Context) {
-    disable_static_text_selection(ctx);
+pub fn update(app: &mut MyApp, root_ui: &mut egui::Ui) {
+    let ctx = root_ui.ctx().clone();
     app.clear_missing_rinex();
     app.update_state.poll();
     if app.update_state.is_busy() {
@@ -112,68 +113,68 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
 
     // Poll the GeoJSON file-dialog for the route creator page.
-    if let Some(rx) = &app.route_geojson_dialog {
-        if let Ok(path) = rx.try_recv() {
-            app.route_geojson_path = path;
-            app.route_geojson_dialog = None;
-        }
+    if let Some(rx) = &app.route_geojson_dialog
+        && let Ok(path) = rx.try_recv()
+    {
+        app.route_geojson_path = path;
+        app.route_geojson_dialog = None;
     }
 
     // ── GPS Simulator bookkeeping ────────────────────────────────────────────
 
     // Poll pending file-dialog results.
-    if let Some(rx) = &app.sim_iq_dialog {
-        if let Ok(path) = rx.try_recv() {
-            if let Some(path) = path {
-                app.sim_iq_file_path = path.display().to_string();
-            }
-            app.sim_iq_dialog = None;
+    if let Some(rx) = &app.sim_iq_dialog
+        && let Ok(path) = rx.try_recv()
+    {
+        if let Some(path) = path {
+            app.sim_iq_file_path = path.display().to_string();
         }
+        app.sim_iq_dialog = None;
     }
-    if let Some(rx) = &app.sim_portapack_c8_dialog {
-        if let Ok(path) = rx.try_recv() {
-            if let Some(path) = path {
-                app.sim_portapack_c8_path = path.display().to_string();
-            }
-            app.sim_portapack_c8_dialog = None;
+    if let Some(rx) = &app.sim_portapack_c8_dialog
+        && let Ok(path) = rx.try_recv()
+    {
+        if let Some(path) = path {
+            app.sim_portapack_c8_path = path.display().to_string();
         }
+        app.sim_portapack_c8_dialog = None;
     }
-    if let Some(rx) = &app.sim_rinex_dialog {
-        if let Ok(path) = rx.try_recv() {
-            if let Some(path) = path {
-                app.analyze_rinex(path, true);
-            }
-            app.sim_rinex_dialog = None;
+    if let Some(rx) = &app.sim_rinex_dialog
+        && let Ok(path) = rx.try_recv()
+    {
+        if let Some(path) = path {
+            app.analyze_rinex(path, true);
         }
+        app.sim_rinex_dialog = None;
     }
-    if let Some(rx) = &app.sim_motion_dialog {
-        if let Ok(path) = rx.try_recv() {
-            app.sim_motion_path = path;
-            app.sim_motion_dialog = None;
-        }
+    if let Some(rx) = &app.sim_motion_dialog
+        && let Ok(path) = rx.try_recv()
+    {
+        app.sim_motion_path = path;
+        app.sim_motion_dialog = None;
     }
 
     // Poll the GPX/KML import dialog.
-    if let Some(rx) = &app.draw_import_dialog {
-        if let Ok(maybe_path) = rx.try_recv() {
-            app.draw_import_dialog = None;
-            if let Some(path) = maybe_path {
-                match crate::import::load_route_file(&path) {
-                    Ok(points) => {
-                        app.draw_route_points = points
-                            .into_iter()
-                            .map(|[lat, lon]| walkers::lat_lon(lat, lon))
-                            .collect();
-                        if let Some(first) = app.draw_route_points.first() {
-                            app.draw_map_memory.center_at(*first);
-                        }
-                        app.draw_import_path = Some(path);
-                        app.draw_route_status = None;
+    if let Some(rx) = &app.draw_import_dialog
+        && let Ok(maybe_path) = rx.try_recv()
+    {
+        app.draw_import_dialog = None;
+        if let Some(path) = maybe_path {
+            match crate::import::load_route_file(&path) {
+                Ok(points) => {
+                    app.draw_route_points = points
+                        .into_iter()
+                        .map(|[lat, lon]| walkers::lat_lon(lat, lon))
+                        .collect();
+                    if let Some(first) = app.draw_route_points.first() {
+                        app.draw_map_memory.center_at(*first);
                     }
-                    Err(e) => {
-                        app.draw_route_status =
-                            Some(UiError::diagnostic(e, "Не удалось импортировать маршрут"));
-                    }
+                    app.draw_import_path = Some(path);
+                    app.draw_route_status = None;
+                }
+                Err(e) => {
+                    app.draw_route_status =
+                        Some(UiError::diagnostic(e, "Не удалось импортировать маршрут"));
                 }
             }
         }
@@ -240,7 +241,7 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 
-    poll_map_download(app, ctx);
+    poll_map_download(app, &ctx);
 
     if let Some(rx) = &app.sim_rinex_analysis {
         match rx.try_recv() {
@@ -279,10 +280,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         .as_ref()
         .map(|h| h.is_finished())
         .unwrap_or(false)
+        && let Some(h) = app.sim_thread.take()
     {
-        if let Some(h) = app.sim_thread.take() {
-            h.join().ok();
-        }
+        h.join().ok();
     }
 
     // Keep repainting while the simulation thread is alive.
@@ -300,10 +300,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         .as_ref()
         .map(|h| h.is_finished())
         .unwrap_or(false)
+        && let Some(h) = app.sim_static_thread.take()
     {
-        if let Some(h) = app.sim_static_thread.take() {
-            h.join().ok();
-        }
+        h.join().ok();
     }
 
     // Keep repainting while the static simulation thread is alive.
@@ -319,10 +318,9 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
         .as_ref()
         .map(|h| h.is_finished())
         .unwrap_or(false)
+        && let Some(h) = app.sim_interactive_thread.take()
     {
-        if let Some(h) = app.sim_interactive_thread.take() {
-            h.join().ok();
-        }
+        h.join().ok();
     }
 
     // Keep repainting while the interactive simulation thread is alive.
@@ -337,11 +335,12 @@ pub fn update(app: &mut MyApp, ctx: &egui::Context) {
     }
 
     ctx.set_theme(app.theme_preference);
-    language::set_language(ctx, app.language);
-    update_map_theme(app, ctx);
-    show_nav_panel(app, ctx);
-    show_status_bar(app, ctx);
-    show_central_panel(app, ctx);
+    language::set_language(&ctx, app.language);
+    update_map_theme(app, &ctx);
+    disable_static_text_selection(root_ui);
+    show_nav_panel(app, root_ui);
+    show_status_bar(app, root_ui);
+    show_central_panel(app, root_ui);
 }
 
 fn poll_map_download(app: &mut MyApp, ctx: &egui::Context) {
@@ -386,10 +385,10 @@ fn poll_map_download(app: &mut MyApp, ctx: &egui::Context) {
     clippy::too_many_lines,
     reason = "status bar lays out RINEX, map and simulator status in one closure"
 )]
-fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
-    egui::TopBottomPanel::bottom("app_status_bar")
+fn show_status_bar(app: &mut MyApp, root_ui: &mut egui::Ui) {
+    egui::Panel::bottom("app_status_bar")
         .resizable(false)
-        .show(ctx, |ui| {
+        .show(root_ui, |ui| {
             if ui.available_width() <= ui.spacing().item_spacing.x {
                 return;
             }
@@ -560,7 +559,7 @@ fn show_status_bar(app: &mut MyApp, ctx: &egui::Context) {
 }
 
 fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
-    let dark = ctx.style().visuals.dark_mode;
+    let dark = ctx.global_style().visuals.dark_mode;
     let changed = ctx.data_mut(|data| {
         let id = egui::Id::new("map_theme");
         let previous = data.get_temp::<bool>(id);
@@ -572,8 +571,11 @@ fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
     }
 }
 
-fn disable_static_text_selection(ctx: &egui::Context) {
-    ctx.style_mut(|style| style.interaction.selectable_labels = false);
+fn disable_static_text_selection(root_ui: &mut egui::Ui) {
+    root_ui
+        .ctx()
+        .global_style_mut(|style| style.interaction.selectable_labels = false);
+    root_ui.reset_style();
 }
 
 pub(crate) fn dispose_map_tiles(tiles: &mut Option<walkers::HttpTiles>) {
@@ -588,6 +590,7 @@ fn drop_on_background_thread<T: Send + 'static>(value: T) {
 
 #[cfg(test)]
 mod tests {
+    use super::fonts::run_test_ui;
     use super::{disable_static_text_selection, egui, show_status_bar};
     use crate::{
         MyApp,
@@ -597,11 +600,11 @@ mod tests {
 
     #[test]
     fn static_labels_do_not_support_text_selection() {
-        let context = egui::Context::default();
+        let context = super::fonts::test_context();
         let mut label_sense = None;
-        let _output = context.run(egui::RawInput::default(), |ctx| {
-            disable_static_text_selection(ctx);
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            disable_static_text_selection(root_ui);
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 label_sense = Some(ui.label("Static text").sense);
             });
         });
@@ -634,9 +637,10 @@ mod tests {
 
     #[test]
     fn status_bar_handles_a_zero_width_startup_frame() {
-        let context = egui::Context::default();
+        let context = super::fonts::test_context();
         let mut app = MyApp::default();
-        let _output = context.run(
+        let _output = run_test_ui(
+            &context,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -644,16 +648,17 @@ mod tests {
                 )),
                 ..egui::RawInput::default()
             },
-            |ctx| show_status_bar(&mut app, ctx),
+            |ui| show_status_bar(&mut app, ui),
         );
     }
 
     #[test]
     fn status_bar_does_not_show_a_fallback_message() {
-        let context = egui::Context::default();
+        let context = super::fonts::test_context();
         crate::ui::language::set_language(&context, Language::English);
         let mut app = MyApp::default();
-        let output = context.run(
+        let output = run_test_ui(
+            &context,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -661,8 +666,8 @@ mod tests {
                 )),
                 ..egui::RawInput::default()
             },
-            |ctx| {
-                show_status_bar(&mut app, ctx);
+            |ui| {
+                show_status_bar(&mut app, ui);
             },
         );
 
@@ -674,7 +679,7 @@ mod tests {
 
     #[test]
     fn status_bar_translates_error_prefixes_when_the_language_changes() {
-        let context = egui::Context::default();
+        let context = super::fonts::test_context();
         let mut app = MyApp {
             map_error: Some(crate::app::UiError::new("download failed", "сбой загрузки")),
             draw_route_status: Some(crate::app::UiError::new("invalid file", "неверный файл")),
@@ -703,8 +708,8 @@ mod tests {
             ),
         ] {
             crate::ui::language::set_language(&context, language);
-            let output = context.run(egui::RawInput::default(), |ctx| {
-                show_status_bar(&mut app, ctx);
+            let output = run_test_ui(&context, egui::RawInput::default(), |ui| {
+                show_status_bar(&mut app, ui);
             });
             for label in expected {
                 assert!(output.shapes.iter().any(|shape| {
@@ -716,7 +721,7 @@ mod tests {
 
     #[test]
     fn every_detailed_output_status_is_white_and_left_aligned_during_static_mode() {
-        let context = egui::Context::default();
+        let context = super::fonts::test_context();
         crate::ui::language::set_language(&context, Language::English);
         let mut app = MyApp {
             sim_output_type: SimOutputType::HackRf,
@@ -771,7 +776,8 @@ mod tests {
             ),
         ] {
             app.sim_output_type = output_type;
-            let output = context.run(
+            let output = run_test_ui(
+                &context,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -779,8 +785,8 @@ mod tests {
                     )),
                     ..egui::RawInput::default()
                 },
-                |ctx| {
-                    show_status_bar(&mut app, ctx);
+                |ui| {
+                    show_status_bar(&mut app, ui);
                 },
             );
             let output_status = output.shapes.iter().find_map(|shape| match &shape.shape {

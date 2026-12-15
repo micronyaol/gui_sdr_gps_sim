@@ -30,7 +30,7 @@ pub(crate) fn map_position(lat: &str, lon: &str) -> Option<walkers::Position> {
 }
 
 pub(crate) fn new_map_tiles(ctx: &egui::Context) -> walkers::HttpTiles {
-    let style = if ctx.style().visuals.dark_mode {
+    let style = if ctx.global_style().visuals.dark_mode {
         dark_map_style()
     } else {
         light_map_style()
@@ -67,15 +67,15 @@ pub(crate) fn map_split<T>(
         egui::vec2(width, height),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
-            egui::SidePanel::left(egui::Id::new(id))
+            egui::Panel::left(egui::Id::new(id))
                 .resizable(true)
-                .default_width(width * 0.5)
-                .width_range(120.0..=(width - CONTROLS_MIN_WIDTH).max(120.0))
-                .show_inside(ui, |ui| {
+                .default_size(width * 0.5)
+                .size_range(120.0..=(width - CONTROLS_MIN_WIDTH).max(120.0))
+                .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     map(state, ui);
                 });
-            egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 egui::ScrollArea::both()
                     .id_salt(egui::Id::new(id).with("controls"))
                     .auto_shrink([false; 2])
@@ -334,7 +334,9 @@ mod tests {
                 .filter(|layer| matches!(layer, Layer::Symbol { .. }));
             assert_eq!(symbols.count(), 4);
             assert!(style.layers.iter().all(|layer| match layer {
-                Layer::Symbol { source_layer, .. } => source_layer == "place",
+                Layer::Symbol { source_layer, .. } => {
+                    matches!(source_layer, walkers::SourceLayer::One(name) if name == "place")
+                }
                 _ => true,
             }));
         }
@@ -347,10 +349,10 @@ mod tests {
                 .layers
                 .iter()
                 .find_map(|layer| match layer {
-                    Layer::Background { paint } => paint
-                        .background_color
-                        .as_ref()
-                        .and_then(|color| color.0.as_str()),
+                    Layer::Background { paint } => {
+                        let color = paint.background_color.as_ref()?;
+                        color.0.as_str()
+                    }
                     _ => None,
                 })
                 .expect("map style has a background color");
@@ -359,10 +361,10 @@ mod tests {
                 .iter()
                 .filter_map(|layer| match layer {
                     Layer::Line {
-                        source_layer,
+                        source_layer: walkers::SourceLayer::One(name),
                         paint,
                         ..
-                    } if source_layer == "transportation" => {
+                    } if name == "transportation" => {
                         let color = paint.line_color.as_ref()?;
                         color.0.as_str()
                     }

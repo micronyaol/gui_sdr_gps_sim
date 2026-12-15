@@ -827,17 +827,17 @@ impl Simulator {
         // outright -- it acquires, tracks, decodes clean subframes, and still
         // reports no position. Surface it where the operator is looking, not
         // only in the log.
-        if let Some(age) = self.nav.gps.first().and_then(|s| eph_age_secs(s, g0)) {
-            if age > 2.0 * 3_600.0 {
-                let msg = format!(
-                    "WARNING: ephemeris is {:.1} h past its reference time (valid \u{b1}2 h). \
+        if let Some(age) = self.nav.gps.first().and_then(|s| eph_age_secs(s, g0))
+            && age > 2.0 * 3_600.0
+        {
+            let msg = format!(
+                "WARNING: ephemeris is {:.1} h past its reference time (valid \u{b1}2 h). \
                      Receivers may reject it \u{2014} download a newer RINEX file.\n",
-                    age / 3_600.0,
-                );
-                log::warn!("{}", msg.trim_end());
-                if let Some(f) = &self.on_event {
-                    f(SimEvent::Status(msg));
-                }
+                age / 3_600.0,
+            );
+            log::warn!("{}", msg.trim_end());
+            if let Some(f) = &self.on_event {
+                f(SimEvent::Status(msg));
             }
         }
 
@@ -1640,13 +1640,12 @@ fn generate_iq(
                 Constellation::Gps => gps_eph_set,
                 Constellation::Galileo => gal_eph_set,
             };
-            if let Some(eph) = eph_slice.get(ch.prn as usize - 1) {
-                if let Some(rho) = super::orbit::compute_range_with(eph, &nav.iono, &env, grx, pos)
-                {
-                    ch.resync(&rho, grx);
-                    ch.azel = rho.azel;
-                    ch.d = rho.d;
-                }
+            if let Some(eph) = eph_slice.get(ch.prn as usize - 1)
+                && let Some(rho) = super::orbit::compute_range_with(eph, &nav.iono, &env, grx, pos)
+            {
+                ch.resync(&rho, grx);
+                ch.azel = rho.azel;
+                ch.d = rho.d;
             }
         }
 
@@ -1790,11 +1789,11 @@ fn generate_iq(
         //
         // Only a sink with no back-pressure of its own needs the gate — UDP has
         // no peer to block on, so without it the datagrams outrun the receiver.
-        if pace {
-            let elapsed = step_start.elapsed();
-            if elapsed < STEP_PERIOD {
-                std::thread::sleep(STEP_PERIOD - elapsed);
-            }
+        if pace
+            && let Some(remaining) = STEP_PERIOD.checked_sub(step_start.elapsed())
+            && !remaining.is_zero()
+        {
+            std::thread::sleep(remaining);
         }
 
         // ── Advance GPS time ──────────────────────────────────────────────────
@@ -1819,7 +1818,7 @@ fn generate_iq(
 
         // ── Emit position and satellite events ────────────────────────────────
         // Use step % 10 == 0 normally; when paused, always emit so the map stays live.
-        if step % 10 == 0 || paused {
+        if step.is_multiple_of(10) || paused {
             let rx_llh = super::coords::ecef_to_llh(pos);
             let lat_deg = rx_llh.lat_rad.to_degrees();
             let lon_deg = rx_llh.lon_rad.to_degrees();
@@ -1887,31 +1886,31 @@ fn keyboard_thread(state: Arc<Mutex<InteractiveState>>, stop: Arc<AtomicBool>) {
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        if matches!(event::poll(Duration::from_millis(50)), Ok(true)) {
-            if let Ok(Event::Key(key)) = event::read() {
-                // Only process key-press events (ignore repeats on some terminals).
-                if key.kind == KeyEventKind::Release {
-                    continue;
+        if matches!(event::poll(Duration::from_millis(50)), Ok(true))
+            && let Ok(Event::Key(key)) = event::read()
+        {
+            // Only process key-press events (ignore repeats on some terminals).
+            if key.kind == KeyEventKind::Release {
+                continue;
+            }
+            #[expect(
+                clippy::unwrap_used,
+                reason = "mutex poison means another thread panicked; no recovery"
+            )]
+            let mut s = state.lock().unwrap();
+            match key.code {
+                KeyCode::Char('a') => s.bearing_deg = (s.bearing_deg - 0.127 + 360.0) % 360.0,
+                KeyCode::Char('d') => s.bearing_deg = (s.bearing_deg + 0.127) % 360.0,
+                KeyCode::Char('e') => s.speed_ms += 1.0,
+                KeyCode::Char('q') => s.speed_ms = (s.speed_ms - 1.0).max(0.0),
+                KeyCode::Char('w') => s.vert_speed_ms += 1.0,
+                KeyCode::Char('s') => s.vert_speed_ms -= 1.0,
+                KeyCode::Char('x') => {
+                    drop(s);
+                    stop.store(true, Ordering::Relaxed);
+                    break;
                 }
-                #[expect(
-                    clippy::unwrap_used,
-                    reason = "mutex poison means another thread panicked; no recovery"
-                )]
-                let mut s = state.lock().unwrap();
-                match key.code {
-                    KeyCode::Char('a') => s.bearing_deg = (s.bearing_deg - 0.127 + 360.0) % 360.0,
-                    KeyCode::Char('d') => s.bearing_deg = (s.bearing_deg + 0.127) % 360.0,
-                    KeyCode::Char('e') => s.speed_ms += 1.0,
-                    KeyCode::Char('q') => s.speed_ms = (s.speed_ms - 1.0).max(0.0),
-                    KeyCode::Char('w') => s.vert_speed_ms += 1.0,
-                    KeyCode::Char('s') => s.vert_speed_ms -= 1.0,
-                    KeyCode::Char('x') => {
-                        drop(s);
-                        stop.store(true, Ordering::Relaxed);
-                        break;
-                    }
-                    _ => {}
-                }
+                _ => {}
             }
         }
     }

@@ -45,7 +45,7 @@ jobs:
           fetch-depth: 0 # build scripts derive the version from the full commit history
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.88
+        uses: dtolnay/rust-toolchain@1.95
 
       - name: Add cross-compile target
         run: rustup target add ${{ matrix.target }}

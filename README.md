@@ -1,7 +1,3 @@
-This project is a **work in progress**. It has not been thoroughly tested across all hardware combinations, operating systems, and use cases. **Your feedback is essential.** If something works, if something breaks, or if something could be better — please [open an issue](https://github.com/micronyaol/gui_sdr_gps_sim/issues) or start a [discussion](https://github.com/micronyaol/gui_sdr_gps_sim/discussions). This is meant to be a community project and every test report, bug report, and suggestion helps.
-
----
-
 # GUI SDR GPS Simulator
 
 A cross-platform desktop application for **generating and transmitting realistic GNSS signals** via a HackRF One software-defined radio. It supports **GPS L1 C/A** and **Galileo E1** — both share the 1575.42 MHz carrier and are combined into a single IQ stream. It includes a full route creation toolset so you can simulate a receiver moving along any path in the world — a city walk, a car journey, a flight — and feed that signal to real GNSS hardware.
@@ -12,7 +8,6 @@ The Galileo E1 signal-generation core (CBOC, GGTO, I/NAV and Galileo RINEX handl
 
 Built in Rust using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Runs natively on **Windows, Linux, and macOS**.
 See [CHANGELOG.md](CHANGELOG.md) for the release history and detailed fixes.
-The window has a minimum content size of 800 × 600 logical pixels.
 
 > **Legal notice:** Transmitting GPS signals without authorisation is regulated or prohibited in most jurisdictions and can interfere with safety-critical systems. Only use this software in a properly shielded enclosure or with the appropriate regulatory licences. The authors accept no liability for misuse.
 
@@ -111,7 +106,8 @@ The HackRF driver must be accessible without administrator / root privileges:
 
 | Requirement | Notes |
 |---|---|
-| **Rust 1.88** | Installed automatically via `rustup` — the `rust-toolchain` file in the repo handles this |
+| **WGPU-compatible graphics driver** | Required for the desktop interface and OpenFreeMap vector tiles. WGPU can use Direct3D 12 on Windows, Vulkan on Linux, and Metal on macOS. The app does not use the previous OpenGL renderer. |
+| **Rust 1.95 (source builds only)** | Selected automatically by `rustup` via the repository's `rust-toolchain` file. |
 | **Internet connection** | Needed for online routing, RINEX downloads, map downloads, and the optional first-run approximate-location lookup. Route generation through BRouter requires no API key. |
 
 ---
@@ -156,7 +152,7 @@ cd gui_sdr_gps_sim
 cargo run --release
 ```
 
-Rust 1.88 is selected automatically from the `rust-toolchain` file.
+The app uses WGPU because the current `walkers` vector-tile renderer requires it.
 
 ---
 
@@ -648,7 +644,7 @@ gui_sdr_gps_sim/
 ├── waypoint/                Saved waypoints                              (data dir)
 ├── rinex/                   Downloaded RINEX navigation files            (data dir)
 ├── map/                     Offline OpenFreeMap cache (git-ignored; builds ship only zoom 0-4)
-├── rust-toolchain           Pins Rust 1.88
+├── rust-toolchain           Pins Rust 1.95
 ├── CHANGELOG.md             Release history
 └── check.sh                 Local CI script
 ```

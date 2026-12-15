@@ -104,16 +104,17 @@ pub(crate) fn bearing_dial(ui: &mut egui::Ui, bearing_deg: &mut f64, enabled: bo
 
     // Interaction: drag or click anywhere on the dial → recompute bearing.
     let mut changed = false;
-    if enabled && (response.dragged() || response.clicked()) {
-        if let Some(pos) = response.interact_pointer_pos() {
-            let delta = pos - rect.center();
-            if delta.length() > 4.0 {
-                *bearing_deg = f64::from(delta.x)
-                    .atan2(f64::from(-delta.y))
-                    .to_degrees()
-                    .rem_euclid(360.0);
-                changed = true;
-            }
+    if enabled
+        && (response.dragged() || response.clicked())
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        let delta = pos - rect.center();
+        if delta.length() > 4.0 {
+            *bearing_deg = f64::from(delta.x)
+                .atan2(f64::from(-delta.y))
+                .to_degrees()
+                .rem_euclid(360.0);
+            changed = true;
         }
     }
     changed
@@ -160,10 +161,8 @@ fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
         });
 
         // Follow live position while running.
-        if running {
-            if let Some(pos) = live_pos {
-                app.sim_interactive_map_memory.center_at(pos);
-            }
+        if running && let Some(pos) = live_pos {
+            app.sim_interactive_map_memory.center_at(pos);
         }
 
         let selected_pos = if running {
@@ -175,10 +174,8 @@ fn show_interactive_map(app: &mut MyApp, ui: &mut egui::Ui) {
         let mut markers: Vec<(walkers::Position, egui::Color32)> = selected_pos
             .map(|p| vec![(p, egui::Color32::from_rgb(70, 150, 255))])
             .unwrap_or_default();
-        if running {
-            if let Some(target) = app.sim_interactive_map_target {
-                markers.push((target, egui::Color32::from_rgb(255, 140, 0)));
-            }
+        if running && let Some(target) = app.sim_interactive_map_target {
+            markers.push((target, egui::Color32::from_rgb(255, 140, 0)));
         }
 
         if app.map_tiles.is_none() {
@@ -394,11 +391,8 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
                     if ui
                         .add_enabled(
                             running,
-                            egui::Button::new(tr(
-                                ui,
-                                "■  Stop all motion",
-                                "■  Остановить движение",
-                            )),
+                            super::TransportIcon::Stop
+                                .button(ui, tr(ui, "Stop all motion", "Остановить движение")),
                         )
                         .on_hover_text(tr(
                             ui,

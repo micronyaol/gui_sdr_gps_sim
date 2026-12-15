@@ -43,13 +43,14 @@ Both scripts also cache the offline map in `./map` (downloaded once if `complete
 
 ## Architecture
 
-Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui). Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.88**, edition **2024**. Requested initial window size is **1100×750**; eframe clamps it to the monitor size. The minimum inner window size is **800×600** logical pixels.
+Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [eframe](https://github.com/emilk/egui) with WGPU, required by walkers' vector tile renderer. Crate name: `gui_sdr_gps_sim`. Rust toolchain pinned to **1.95**, edition **2024**. Requested initial window size is **1100×750**; eframe clamps it to the monitor size. The minimum inner window size is **800×600** logical pixels.
 
 **Module layout:**
 
 | File / dir | Responsibility |
 |---|---|
-| `src/main.rs` | Native entry point — window config, icon, image loaders, `setup_fonts()` (loads system symbol font as fallback for ▲▼) |
+| `src/main.rs` | Native entry point — window config, icon, image loaders |
+| `src/ui/fonts.rs` | Installs Ubuntu Light and Hack plus a system fallback if available; keep egui's full default font bundle disabled |
 | `src/lib.rs` | Module declarations; re-exports `MyApp` |
 | `src/app/mod.rs` | `MyApp` struct (all serde-persisted fields), `Default`, `MyApp::new`, `eframe::App` |
 | `src/app/state.rs` | `AppPage` / `RouteSource` / `SimTab` / `AppStatus` enums |
@@ -221,7 +222,7 @@ These tests anchor their expectations to `grx` and the pseudorange — **never t
 
 **UI rendering pattern:**
 
-`eframe::App::update` delegates immediately to `ui::update(app, ctx)`, which renders:
+`eframe::App::ui` delegates immediately to `ui::update`, which renders:
 - Static labels are non-selectable globally; editable text fields retain normal selection.
 - The sidebar info button opens a localized About window with the app icon, Cargo version and links to GitHub, the license, release notes and issue tracker; its open state is transient.
 - Pass the selected interface language to the update installer. Localize error context and labels while preserving raw technical diagnostics for troubleshooting.

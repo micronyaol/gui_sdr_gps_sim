@@ -87,10 +87,10 @@ pub fn compute_checksum(source: u32, nib: bool) -> u32 {
 
     if nib {
         // Solve bits 23 and 24 so that D29 and D30 come out zero.
-        if (d30_star + (PARITY_MASKS[4] & d).count_ones()) % 2 != 0 {
+        if !(d30_star + (PARITY_MASKS[4] & d).count_ones()).is_multiple_of(2) {
             d ^= 1 << 6;
         }
-        if (d29_star + (PARITY_MASKS[5] & d).count_ones()) % 2 != 0 {
+        if !(d29_star + (PARITY_MASKS[5] & d).count_ones()).is_multiple_of(2) {
             d ^= 1 << 7;
         }
     }
@@ -177,9 +177,7 @@ pub fn eph_to_subframes(eph: &Ephemeris, iono: &IonoUtc) -> [[u32; 10]; 53] {
     // Words 4–6: reserved.  Real satellites transmit data here, so use the
     // alternating pattern rather than zeros (a run of 60 zero bits is legal but
     // needlessly hostile to a receiver's bit synchroniser).
-    for w in 3..=5 {
-        sbf[0][w] = (EMPTY_WORD & 0x00FF_FFFF) << 6;
-    }
+    sbf[0][3..=5].fill((EMPTY_WORD & 0x00FF_FFFF) << 6);
     // Word 7: 16 reserved bits, then TGD in data bits 17–24.
     sbf[0][6] = ((EMPTY_WORD & 0xFFFF) << 14) | pack(eph.tgd, f64::powi(2.0, -31), 8, 6); // group delay (s)
     sbf[0][7] = pack(eph.iodc as f64, 1.0, 8, 22)     // IODC LSBs
@@ -234,9 +232,7 @@ pub fn eph_to_subframes(eph: &Ephemeris, iono: &IonoUtc) -> [[u32; 10]; 53] {
             // Word 2: dataId(2b) + svId(6b) + 16b EMPTY
             sbf[row][2] = (data_id << 28) | ((EMPTY_WORD & 0xFFFF) << 6);
             // Words 3–8: 24 data bits of EMPTY pattern each
-            for w in 3..=8 {
-                sbf[row][w] = (EMPTY_WORD & 0x00FF_FFFF) << 6;
-            }
+            sbf[row][3..=8].fill((EMPTY_WORD & 0x00FF_FFFF) << 6);
             // Word 9: 22-bit EMPTY + 2 reserved bits
             sbf[row][9] = (EMPTY_WORD & 0x003F_FFFF) << 8;
         }
@@ -952,8 +948,8 @@ mod tests {
         assert_ne!(EMPTY_WORD, 0);
         // Subframe 4/5 page 1 lives at rows 3 and 4.
         for row in [3usize, 4] {
-            for w in 2..10 {
-                assert_ne!(sbf[row][w], 0, "row {row} word {w} is blank");
+            for (w, &word) in sbf[row].iter().enumerate().skip(2) {
+                assert_ne!(word, 0, "row {row} word {w} is blank");
             }
         }
     }

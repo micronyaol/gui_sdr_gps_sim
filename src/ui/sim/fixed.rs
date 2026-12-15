@@ -133,13 +133,13 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     });
 
     // Apply row selection: fill position fields and centre the map.
-    if let Some(idx) = new_selected {
-        if let Some(wp) = waypoints_snap.get(idx) {
-            app.sim_static_wp_selected_row = Some(idx);
-            app.sim_static_lat = format!("{:.6}", wp.lat);
-            app.sim_static_lon = format!("{:.6}", wp.lon);
-            app.sim_static_map_memory.center_at(lat_lon(wp.lat, wp.lon));
-        }
+    if let Some(idx) = new_selected
+        && let Some(wp) = waypoints_snap.get(idx)
+    {
+        app.sim_static_wp_selected_row = Some(idx);
+        app.sim_static_lat = format!("{:.6}", wp.lat);
+        app.sim_static_lon = format!("{:.6}", wp.lon);
+        app.sim_static_map_memory.center_at(lat_lon(wp.lat, wp.lon));
     }
 
     ui.add_space(4.0);
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn wheel_over_map_changes_zoom() {
-        let ctx = egui::Context::default();
+        let ctx = crate::ui::fonts::test_context();
         let mut app = MyApp::default();
         let input = |events| egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -308,9 +308,13 @@ mod tests {
             ..Default::default()
         };
         let render = |app: &mut MyApp, events| {
-            drop(ctx.run(input(events), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| show_static_map(app, ui));
-            }));
+            drop(crate::ui::fonts::run_test_ui(
+                &ctx,
+                input(events),
+                |root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| show_static_map(app, ui));
+                },
+            ));
         };
         render(
             &mut app,
@@ -322,6 +326,7 @@ mod tests {
             vec![egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, 120.0),
+                phase: egui::TouchPhase::Move,
                 modifiers: egui::Modifiers::NONE,
             }],
         );

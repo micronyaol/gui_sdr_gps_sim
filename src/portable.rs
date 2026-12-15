@@ -50,33 +50,30 @@ pub fn prepare_persistence_path() -> Result<Option<PathBuf>, String> {
     if !target
         .try_exists()
         .map_err(|error| format!("Check settings '{}': {error}", target.display()))?
+        && let Some(source) = eframe::storage_dir(APP_ID).map(|path| path.join("app.ron"))
     {
-        if let Some(source) = eframe::storage_dir(APP_ID).map(|path| path.join("app.ron")) {
-            match std::fs::read(&source) {
-                Ok(contents) => {
-                    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|error| {
-                        format!("Create temporary settings in '{}': {error}", dir.display())
-                    })?;
-                    temp.write_all(&contents)
-                        .and_then(|()| temp.as_file().sync_all())
-                        .map_err(|error| {
-                            format!("Copy settings to '{}': {error}", target.display())
-                        })?;
-                    match temp.persist_noclobber(&target) {
-                        Ok(_) => {}
-                        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                        Err(error) => {
-                            return Err(format!(
-                                "Copy settings to '{}': {}",
-                                target.display(),
-                                error.error
-                            ));
-                        }
+        match std::fs::read(&source) {
+            Ok(contents) => {
+                let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|error| {
+                    format!("Create temporary settings in '{}': {error}", dir.display())
+                })?;
+                temp.write_all(&contents)
+                    .and_then(|()| temp.as_file().sync_all())
+                    .map_err(|error| format!("Copy settings to '{}': {error}", target.display()))?;
+                match temp.persist_noclobber(&target) {
+                    Ok(_) => {}
+                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => {
+                        return Err(format!(
+                            "Copy settings to '{}': {}",
+                            target.display(),
+                            error.error
+                        ));
                     }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("Read settings '{}': {error}", source.display())),
             }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Read settings '{}': {error}", source.display())),
         }
     }
     log::info!("Portable mode: persisting settings to {}", target.display());

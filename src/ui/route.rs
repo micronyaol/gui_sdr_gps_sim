@@ -209,22 +209,22 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
             // borrows on map_tiles / map_memory.
             // Start = green, via = orange, end = red.
             let mut markers: Vec<(walkers::Position, egui::Color32)> = Vec::new();
-            if let Ok(c) = crate::geo::parse_coords(&app.start.text) {
-                if let [lat, lon, ..] = c.as_slice() {
-                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(50, 200, 50)));
-                }
+            if let Ok(c) = crate::geo::parse_coords(&app.start.text)
+                && let [lat, lon, ..] = c.as_slice()
+            {
+                markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(50, 200, 50)));
             }
             for via in &app.viapoints {
-                if let Ok(c) = crate::geo::parse_coords(&via.text) {
-                    if let [lat, lon, ..] = c.as_slice() {
-                        markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
-                    }
+                if let Ok(c) = crate::geo::parse_coords(&via.text)
+                    && let [lat, lon, ..] = c.as_slice()
+                {
+                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(255, 140, 0)));
                 }
             }
-            if let Ok(c) = crate::geo::parse_coords(&app.end.text) {
-                if let [lat, lon, ..] = c.as_slice() {
-                    markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(220, 50, 50)));
-                }
+            if let Ok(c) = crate::geo::parse_coords(&app.end.text)
+                && let [lat, lon, ..] = c.as_slice()
+            {
+                markers.push((lat_lon(*lat, *lon), egui::Color32::from_rgb(220, 50, 50)));
             }
             if let Some(click) = &app.map_clicked {
                 markers.push((click.position, egui::Color32::from_rgb(70, 150, 255)));
@@ -238,12 +238,12 @@ fn show_route_map(app: &mut MyApp, ui: &mut egui::Ui, actions: &mut RoutePageAct
                 &markers,
                 ui,
             );
-            if app.map_clicked.is_some() {
-                if let Some(click) = app.map_clicked.take() {
-                    let dismissed = show_map_click_popup(ui, &click, actions);
-                    if !dismissed {
-                        app.map_clicked = Some(click);
-                    }
+            if app.map_clicked.is_some()
+                && let Some(click) = app.map_clicked.take()
+            {
+                let dismissed = show_map_click_popup(ui, &click, actions);
+                if !dismissed {
+                    app.map_clicked = Some(click);
                 }
             }
         }

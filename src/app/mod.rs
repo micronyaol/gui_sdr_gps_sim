@@ -752,6 +752,7 @@ impl MyApp {
     /// Called once by eframe before the first frame.
     /// Restores persisted state when available.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        ui::fonts::install_fonts(&cc.egui_ctx);
         let first_run = cc
             .storage
             .and_then(|storage| storage.get_string(eframe::APP_KEY))
@@ -947,18 +948,18 @@ impl eframe::App for MyApp {
     /// Persists app state before shutdown.
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, eframe::APP_KEY, self);
-        if self.portable_mode != self.portable_startup_mode {
-            if let Err(error) = crate::portable::save_settings(self, self.portable_mode) {
-                log::error!("{error}");
-                self.portable_error =
-                    Some(UiError::diagnostic(error, "Не удалось сохранить настройки"));
-            }
+        if self.portable_mode != self.portable_startup_mode
+            && let Err(error) = crate::portable::save_settings(self, self.portable_mode)
+        {
+            log::error!("{error}");
+            self.portable_error =
+                Some(UiError::diagnostic(error, "Не удалось сохранить настройки"));
         }
     }
 
     /// Auto-saves waypoints to `waypoint.json` on exit, but only if the
     /// `ManageWaypoints` page was visited this session (guarded by `waypoints_loaded`).
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         if let Some(cancel) = self.map_download_cancel.take() {
             cancel.send_replace(true);
         }
@@ -979,8 +980,8 @@ impl eframe::App for MyApp {
     }
 
     /// Called every frame to render the UI.
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        ui::update(self, ctx);
+    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui::update(self, root_ui);
     }
 }
 
@@ -1009,7 +1010,7 @@ mod tests {
             app.sim_interactive_stop_flag.clone(),
         ];
         let thread = std::thread::spawn(move || {
-            eframe::App::on_exit(&mut app, None);
+            eframe::App::on_exit(&mut app);
             done_tx.send(()).expect("signal shutdown");
         });
         let finished = done_rx.recv_timeout(Duration::from_secs(2));

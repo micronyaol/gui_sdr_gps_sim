@@ -422,7 +422,7 @@ async fn download(
                 first_error.get_or_insert(error.to_string());
             }
         }
-        if *done % 20 == 0 || *done == total {
+        if (*done).is_multiple_of(20) || *done == total {
             // The receiver only disappears when the app is closing.
             tx.send(MapDownloadEvent::Progress { done: *done, total })
                 .ok();

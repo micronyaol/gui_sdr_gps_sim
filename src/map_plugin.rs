@@ -31,19 +31,19 @@ impl Plugin for ClickCapturePlugin<'_> {
         projector: &Projector,
         _map_memory: &MapMemory,
     ) {
-        if response.clicked_by(egui::PointerButton::Primary) {
-            if let Some(screen_pos) = response.interact_pointer_pos() {
-                // Don't capture clicks inside the zoom-button overlay area (top-left corner).
-                let zoom_rect = egui::Rect::from_min_size(response.rect.min, ZOOM_WIDGET_EXCLUSION);
-                if zoom_rect.contains(screen_pos) {
-                    return;
-                }
-                let position = projector.unproject(screen_pos.to_vec2());
-                *self.out = Some(ClickResult {
-                    position,
-                    screen_pos,
-                });
+        if response.clicked_by(egui::PointerButton::Primary)
+            && let Some(screen_pos) = response.interact_pointer_pos()
+        {
+            // Don't capture clicks inside the zoom-button overlay area (top-left corner).
+            let zoom_rect = egui::Rect::from_min_size(response.rect.min, ZOOM_WIDGET_EXCLUSION);
+            if zoom_rect.contains(screen_pos) {
+                return;
             }
+            let position = projector.unproject(screen_pos.to_vec2());
+            *self.out = Some(ClickResult {
+                position,
+                screen_pos,
+            });
         }
     }
 }
@@ -200,10 +200,10 @@ impl Plugin for EditableRoutePlugin<'_> {
             let id = response.id.with(("edit_v", i));
             let vr = ui.interact(rect, id, egui::Sense::drag());
 
-            if vr.dragged() {
-                if let Some(ptr) = vr.interact_pointer_pos() {
-                    drag_update = Some((i, projector.unproject(ptr.to_vec2())));
-                }
+            if vr.dragged()
+                && let Some(ptr) = vr.interact_pointer_pos()
+            {
+                drag_update = Some((i, projector.unproject(ptr.to_vec2())));
             }
             if vr.contains_pointer() || vr.dragged() {
                 pointer_on_vertex = true;
@@ -223,26 +223,27 @@ impl Plugin for EditableRoutePlugin<'_> {
         }
 
         // Apply drag (mutable borrow of points — after the immutable loop above).
-        if let Some((i, new_pos)) = drag_update {
-            if let Some(pt) = self.points.get_mut(i) {
-                *pt = new_pos;
-            }
+        if let Some((i, new_pos)) = drag_update
+            && let Some(pt) = self.points.get_mut(i)
+        {
+            *pt = new_pos;
         }
 
         // Click: insert along the nearest segment, or append if no segment is near.
-        if response.clicked_by(egui::PointerButton::Primary) && !pointer_on_vertex {
-            if let Some(screen_pos) = response.interact_pointer_pos() {
-                let zoom_rect = egui::Rect::from_min_size(response.rect.min, ZOOM_WIDGET_EXCLUSION);
-                if !zoom_rect.contains(screen_pos) {
-                    let geo_pos = projector.unproject(screen_pos.to_vec2());
-                    match nearest_segment_idx(&screen_pts, screen_pos, SEGMENT_HIT_DIST) {
-                        Some(seg_idx) => {
-                            // Insert after the segment's start vertex.
-                            self.points.insert(seg_idx + 1, geo_pos);
-                        }
-                        None => {
-                            self.points.push(geo_pos);
-                        }
+        if response.clicked_by(egui::PointerButton::Primary)
+            && !pointer_on_vertex
+            && let Some(screen_pos) = response.interact_pointer_pos()
+        {
+            let zoom_rect = egui::Rect::from_min_size(response.rect.min, ZOOM_WIDGET_EXCLUSION);
+            if !zoom_rect.contains(screen_pos) {
+                let geo_pos = projector.unproject(screen_pos.to_vec2());
+                match nearest_segment_idx(&screen_pts, screen_pos, SEGMENT_HIT_DIST) {
+                    Some(seg_idx) => {
+                        // Insert after the segment's start vertex.
+                        self.points.insert(seg_idx + 1, geo_pos);
+                    }
+                    None => {
+                        self.points.push(geo_pos);
                     }
                 }
             }

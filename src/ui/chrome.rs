@@ -12,12 +12,12 @@ use crate::ui::waypoints::show_waypoints_page;
 use crate::ui::widgets::app_window;
 use crate::waypoint::WaypointEntry;
 
-pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
+pub(crate) fn show_nav_panel(app: &mut MyApp, root_ui: &mut egui::Ui) {
     let language = app.language;
-    egui::SidePanel::left("nav_panel")
-        .exact_width(44.0)
+    egui::Panel::left("nav_panel")
+        .exact_size(44.0)
         .resizable(false)
-        .show(ctx, |ui| {
+        .show(root_ui, |ui| {
             if nav_button(
                 ui,
                 AppPage::SdrGpsSimulator,
@@ -103,7 +103,7 @@ pub(crate) fn show_nav_panel(app: &mut MyApp, ctx: &egui::Context) {
                 show_language_menu(app, ui);
             });
         });
-    show_about_window(ctx, language);
+    show_about_window(root_ui.ctx(), language);
 }
 
 fn show_info_button(ui: &mut egui::Ui) -> egui::Response {
@@ -283,12 +283,13 @@ fn nav_button(ui: &mut egui::Ui, page: AppPage, active: bool, tooltip: &str) -> 
     clippy::too_many_lines,
     reason = "central panel dispatches to all pages and applies deferred actions for each — splitting further would obscure the control flow"
 )]
-pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
+pub(crate) fn show_central_panel(app: &mut MyApp, root_ui: &mut egui::Ui) {
     // Copy current_mode (it's Copy) before entering the closure so we can
     // still borrow `app` mutably inside it.
     let current_mode = app.current_mode;
 
-    egui::CentralPanel::default().show(ctx, |ui| {
+    let ctx = root_ui.ctx().clone();
+    egui::CentralPanel::default().show(root_ui, |ui| {
         if current_mode == AppPage::SdrGpsSimulator {
             show_sdr_gps_header(app, ui);
         }
@@ -298,7 +299,7 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
             .auto_shrink([false; 2])
             .show(ui, |ui| {
                 match current_mode {
-                    AppPage::SdrGpsSimulator => show_sdr_gps_page(app, ui, ctx),
+                    AppPage::SdrGpsSimulator => show_sdr_gps_page(app, ui, &ctx),
                     AppPage::CreateUmfRoute => {
                         // Collect deferred mutations to apply after the UI is rendered,
                         // avoiding conflicts with borrows held inside the egui closures.
@@ -416,14 +417,15 @@ pub(crate) fn show_central_panel(app: &mut MyApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::{Language, egui, show_about_window, show_info_button};
+    use crate::ui::fonts::run_test_ui;
 
     #[test]
     fn info_button_has_equal_sidebar_and_bottom_margins() {
-        let ctx = egui::Context::default();
-        let _output = ctx.run(egui::RawInput::default(), |ctx| {
-            let panel = egui::SidePanel::left("test_nav")
-                .exact_width(44.0)
-                .show(ctx, |ui| {
+        let ctx = crate::ui::fonts::test_context();
+        let _output = run_test_ui(&ctx, egui::RawInput::default(), |root_ui| {
+            let panel = egui::Panel::left("test_nav")
+                .exact_size(44.0)
+                .show(root_ui, |ui| {
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                         show_info_button(ui).rect
                     })
@@ -437,7 +439,7 @@ mod tests {
 
     #[test]
     fn about_window_shows_localized_version_only_when_open() {
-        let ctx = egui::Context::default();
+        let ctx = crate::ui::fonts::test_context();
         let id = egui::Id::new("about_open");
         for (open, language, label) in [
             (false, Language::English, "Version"),
@@ -445,11 +447,11 @@ mod tests {
             (true, Language::Russian, "Версия"),
         ] {
             ctx.data_mut(|data| data.insert_temp(id, open));
-            let _output = ctx.run(egui::RawInput::default(), |ctx| {
-                show_about_window(ctx, language);
+            let _output = run_test_ui(&ctx, egui::RawInput::default(), |ui| {
+                show_about_window(ui.ctx(), language);
             });
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
-                show_about_window(ctx, language);
+            let output = run_test_ui(&ctx, egui::RawInput::default(), |ui| {
+                show_about_window(ui.ctx(), language);
             });
             let version = format!("{label} {}", env!("CARGO_PKG_VERSION"));
             let shown = output.shapes.iter().any(|shape| {
@@ -471,18 +473,21 @@ mod tests {
 
     #[test]
     fn about_window_loads_its_embedded_icon() {
-        let ctx = egui::Context::default();
+        let ctx = crate::ui::fonts::test_context();
         egui_extras::install_image_loaders(&ctx);
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("about_open"), true));
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            let output = ctx.run(egui::RawInput::default(), |ctx| {
-                show_about_window(ctx, Language::English);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                show_about_window(ui.ctx(), Language::English);
             });
-            if output.textures_delta.set.iter().any(|(id, delta)| {
-                *id != egui::TextureId::default() && delta.image.size() == [256, 256]
-            }) {
+            let loaded = output.textures_delta.set.iter().any(|(id, deltas)| {
+                *id != egui::TextureId::default()
+                    && deltas.iter().any(|delta| delta.image.size() == [256, 256])
+            });
+            output.textures_delta.clear();
+            if loaded {
                 break;
             }
             assert!(
@@ -495,7 +500,7 @@ mod tests {
 
     #[test]
     fn about_window_does_not_collapse_from_title_bar_button() {
-        let ctx = egui::Context::default();
+        let ctx = crate::ui::fonts::test_context();
         let open_id = egui::Id::new("about_open");
         ctx.data_mut(|data| data.insert_temp(open_id, true));
 
@@ -508,8 +513,8 @@ mod tests {
             ..Default::default()
         };
         let render = |events| {
-            ctx.run(input(events), |ctx| {
-                show_about_window(ctx, Language::English);
+            run_test_ui(&ctx, input(events), |ui| {
+                show_about_window(ui.ctx(), Language::English);
             })
         };
 

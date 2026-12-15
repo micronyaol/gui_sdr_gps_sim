@@ -35,6 +35,7 @@ suffix is build metadata, not a separate feature release.
 
 ### Changed
 
+- Switch desktop and vector map rendering to WGPU. Simulator controls use drawn icons instead of bundled emoji fonts.
 - Trim unused dependency features to reduce executable size.
 - Disable text selection on static UI labels while preserving editable text fields.
 - Closing the app now cancels an in-progress offline-map download instead of

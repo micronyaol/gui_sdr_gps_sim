@@ -17,6 +17,36 @@ pub(crate) mod fixed;
 pub(crate) mod interactive;
 pub(crate) mod settings;
 
+#[derive(Clone, Copy)]
+enum TransportIcon {
+    Play,
+    Pause,
+    Stop,
+}
+
+impl TransportIcon {
+    fn button<'a>(&self, ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Button<'a> {
+        let (uri, svg): (_, &'static [u8]) = match self {
+            Self::Play => (
+                "bytes://transport-play.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path fill="white" d="M2 1L11 6 2 11Z"/></svg>"#,
+            ),
+            Self::Pause => (
+                "bytes://transport-pause.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><path fill="white" d="M2 1H5V11H2ZM7 1H10V11H7Z"/></svg>"#,
+            ),
+            Self::Stop => (
+                "bytes://transport-stop.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect fill="white" x="2" y="2" width="8" height="8"/></svg>"#,
+            ),
+        };
+        let image = egui::Image::from_bytes(uri, svg)
+            .fit_to_exact_size(egui::Vec2::splat(12.0))
+            .tint(ui.visuals().text_color());
+        egui::Button::image_and_text(image, text)
+    }
+}
+
 /// Fixed header for the GPS simulator page: title plus Start/Stop buttons.
 ///
 /// Rendered in a top panel outside the page scroll area so it stays visible.
@@ -27,7 +57,7 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
     let mode = app.sim_last_mode;
     let (start, help) = match mode {
         SimTab::Static => (
-            tr(ui, "▶  Start Static", "▶  Запустить статический режим"),
+            tr(ui, "Start Static", "Запустить статический режим"),
             tr(
                 ui,
                 "Start the Static simulation mode.",
@@ -35,11 +65,7 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
             ),
         ),
         SimTab::Interactive => (
-            tr(
-                ui,
-                "▶  Start Interactive",
-                "▶  Запустить интерактивный режим",
-            ),
+            tr(ui, "Start Interactive", "Запустить интерактивный режим"),
             tr(
                 ui,
                 "Start the Interactive simulation mode.",
@@ -47,7 +73,7 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
             ),
         ),
         SimTab::Settings | SimTab::Dynamic => (
-            tr(ui, "▶  Start Dynamic", "▶  Запустить по маршруту"),
+            tr(ui, "Start Dynamic", "Запустить по маршруту"),
             tr(
                 ui,
                 "Start the Dynamic simulation mode.",
@@ -63,7 +89,10 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
                 || app.sim_static_thread.is_some()
                 || app.sim_interactive_thread.is_some();
             if ui
-                .add_enabled(running, egui::Button::new(tr(ui, "■  Stop", "■  Стоп")))
+                .add_enabled(
+                    running,
+                    TransportIcon::Stop.button(ui, tr(ui, "Stop", "Стоп")),
+                )
                 .on_hover_text(tr(
                     ui,
                     "Stop all running simulations.",
@@ -104,7 +133,7 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
                     SimTab::Settings => false,
                 };
             if ui
-                .add_enabled(ready, egui::Button::new(start))
+                .add_enabled(ready, TransportIcon::Play.button(ui, start))
                 .on_hover_text(help)
                 .clicked()
             {
@@ -438,12 +467,35 @@ pub(crate) fn show_sdr_gps_page(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::
 mod tests {
     use std::path::Path;
 
-    use super::{SimOutputType, egui, show_output_summary};
+    use super::{SimOutputType, TransportIcon, egui, show_output_summary};
+
+    #[test]
+    fn transport_controls_load_icons_without_emoji_fonts() {
+        let context = crate::ui::fonts::test_context();
+        egui_extras::install_image_loaders(&context);
+
+        for (icon, label) in [
+            (TransportIcon::Play, "Start"),
+            (TransportIcon::Pause, "Pause"),
+            (TransportIcon::Stop, "Stop"),
+        ] {
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                ui.add(icon.button(ui, label));
+            });
+            let loaded = output
+                .textures_delta
+                .set
+                .iter()
+                .any(|(id, _)| *id != egui::TextureId::default());
+            output.textures_delta.clear();
+            assert!(loaded, "{label} icon did not load");
+        }
+    }
     use crate::{MyApp, app::Language, ui::language::set_language};
 
     #[test]
     fn output_summary_shows_the_selected_sink_and_its_destination() {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         let mut app = MyApp {
             sim_center_freq: 1_575_420_000,
             sim_iq_file_path: Path::new("captures").join("test.iq").display().to_string(),
@@ -463,11 +515,12 @@ mod tests {
         ] {
             app.sim_output_type = output_type;
             set_language(&context, Language::English);
-            let output = context.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    show_output_summary(ui, &app);
+            let output =
+                crate::ui::fonts::run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        show_output_summary(ui, &app);
+                    });
                 });
-            });
             assert!(
                 output.shapes.iter().any(|shape| {
                     matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().starts_with(expected))

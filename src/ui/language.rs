@@ -68,11 +68,12 @@ pub(super) fn point_count(ui: &egui::Ui, count: usize, loaded: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Language, egui, point_count, set_language};
+    use crate::ui::fonts::run_test_ui;
     use crate::{MyApp, ui::sim::show_sdr_gps_header};
 
     #[test]
     fn the_simulator_header_switches_languages_without_restarting() {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         let mut app = MyApp::default();
         for (language, title) in [
             (Language::English, "GPS L1 C/A Simulator"),
@@ -80,8 +81,8 @@ mod tests {
             (Language::English, "GPS L1 C/A Simulator"),
         ] {
             set_language(&context, language);
-            let output = context.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
                     assert!(
                         ui.fonts_mut(|fonts| fonts.has_glyphs(&egui::FontId::default(), title))
                     );
@@ -96,10 +97,10 @@ mod tests {
 
     #[test]
     fn russian_point_counts_use_the_correct_plural_forms() {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         set_language(&context, Language::Russian);
-        let _output = context.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 assert_eq!(point_count(ui, 0, false), "0 точек");
                 assert_eq!(point_count(ui, 21, false), "21 точка");
                 assert_eq!(point_count(ui, 24, true), "Загружено: 24 точки");
@@ -110,13 +111,13 @@ mod tests {
 
     #[test]
     fn update_error_keeps_its_detail_when_displayed_in_russian() {
-        let context = egui::Context::default();
+        let context = crate::ui::fonts::test_context();
         set_language(&context, Language::Russian);
         let mut app = MyApp::default();
         app.update_state.status =
             crate::updater::UpdateStatus::Error("Connection timed out".to_owned());
-        let output = context.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
                 crate::updater::show_update_controls(&mut app, ui);
             });
         });

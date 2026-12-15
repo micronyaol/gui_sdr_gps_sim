@@ -353,11 +353,11 @@ impl HackRF {
             .unwrap_or(0);
         let mut serial = String::new();
         for i in 0..4 {
-            if let Some(slice) = data.get(8 + 4 * i..12 + 4 * i) {
-                if let Ok(bytes) = <[u8; 4]>::try_from(slice) {
-                    use std::fmt::Write as _;
-                    write!(serial, "{:08x?}", u32::from_le_bytes(bytes))?;
-                }
+            if let Some(slice) = data.get(8 + 4 * i..12 + 4 * i)
+                && let Ok(bytes) = <[u8; 4]>::try_from(slice)
+            {
+                use std::fmt::Write as _;
+                write!(serial, "{:08x?}", u32::from_le_bytes(bytes))?;
             }
         }
         Ok(((part_id_1, part_id_2), serial))

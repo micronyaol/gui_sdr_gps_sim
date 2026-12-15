@@ -46,10 +46,8 @@ fn show_dynamic_map(app: &mut MyApp, ui: &mut egui::Ui) {
         };
 
         // While running, keep the map centred on the moving marker.
-        if running {
-            if let Some(pos) = current_pos {
-                app.sim_lib_map_memory.center_at(pos);
-            }
+        if running && let Some(pos) = current_pos {
+            app.sim_lib_map_memory.center_at(pos);
         }
 
         if app.map_tiles.is_none() {
@@ -218,13 +216,13 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         if running {
             let paused = app.sim_pause_flag.load(Ordering::Relaxed);
-            let pause_label = if paused {
-                egui::RichText::new(tr(ui, "  ▶  Resume  ", "  ▶  Продолжить  ")).size(15.0)
+            let (icon, label) = if paused {
+                (super::TransportIcon::Play, tr(ui, "Resume", "Продолжить"))
             } else {
-                egui::RichText::new(tr(ui, "  ⏸  Pause  ", "  ⏸  Пауза  ")).size(15.0)
+                (super::TransportIcon::Pause, tr(ui, "Pause", "Пауза"))
             };
             if ui
-                .button(pause_label)
+                .add(icon.button(ui, egui::RichText::new(label).size(15.0)))
                 .on_hover_text(if paused {
                     tr(
                         ui,

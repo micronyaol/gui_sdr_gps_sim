@@ -38,8 +38,7 @@ impl MyApp {
             return None;
         }
 
-        let mut next_check = None;
-        if let Some(path) = &self.sim_rinex_path {
+        let next_check = if let Some(path) = &self.sim_rinex_path {
             let remaining = self.sim_rinex_last_check.map_or(Duration::ZERO, |last| {
                 RINEX_CHECK_INTERVAL.saturating_sub(now.saturating_duration_since(last))
             });
@@ -50,8 +49,10 @@ impl MyApp {
             if self.sim_rinex_stale != Some(true) {
                 return Some(remaining);
             }
-            next_check = Some(remaining);
-        }
+            Some(remaining)
+        } else {
+            None
+        };
 
         if let Some(last_download) = self.sim_rinex_last_download {
             let remaining =
@@ -66,13 +67,13 @@ impl MyApp {
 
     /// Clear a selected navigation file that has been removed from disk.
     pub(crate) fn clear_missing_rinex(&mut self) {
-        if let Some(path) = &self.sim_rinex_path {
-            if matches!(path.try_exists(), Ok(false)) {
-                log::warn!("Selected RINEX file no longer exists: {}", path.display());
-                self.sim_rinex_path = None;
-                self.sim_rinex_constellations_initialized = false;
-                self.sim_rinex_stale = Some(true);
-            }
+        if let Some(path) = &self.sim_rinex_path
+            && matches!(path.try_exists(), Ok(false))
+        {
+            log::warn!("Selected RINEX file no longer exists: {}", path.display());
+            self.sim_rinex_path = None;
+            self.sim_rinex_constellations_initialized = false;
+            self.sim_rinex_stale = Some(true);
         }
     }
 
