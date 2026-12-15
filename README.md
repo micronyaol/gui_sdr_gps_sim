@@ -107,7 +107,6 @@ The HackRF driver must be accessible without administrator / root privileges:
 | Requirement | Notes |
 |---|---|
 | **WGPU-compatible graphics driver** | Required for the desktop interface and OpenFreeMap vector tiles. WGPU can use Direct3D 12 on Windows, Vulkan on Linux, and Metal on macOS. The app does not use the previous OpenGL renderer. |
-| **Rust 1.95 (source builds only)** | Selected automatically by `rustup` via the repository's `rust-toolchain` file. |
 | **Internet connection** | Needed for online routing, RINEX downloads, map downloads, and the optional first-run approximate-location lookup. Route generation through BRouter requires no API key. |
 
 ---
@@ -145,6 +144,9 @@ sudo apt-get install -y \
 ```
 
 ### Build from source
+
+Install [rustup](https://rustup.rs/). It selects Rust 1.95 automatically from the
+[repository's toolchain file](./rust-toolchain).
 
 ```bash
 git clone https://github.com/micronyaol/gui_sdr_gps_sim
