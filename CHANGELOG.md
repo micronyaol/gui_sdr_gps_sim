@@ -12,6 +12,12 @@ suffix is build metadata, not a separate feature release.
 
 ### Fixed
 
+- Serialize Mayhem serial-console access so the USB monitor cannot hold the
+  port open while a mode-switch action sends its command.
+- Retry PortaPack firmware-info reads after USB reset so a newly reconnected
+  Mayhem console can finish starting before the device check reports failure.
+- Distinguish HackRF USB access failures from disconnects, preserve raw errors in
+  expandable details, and never restart RF output after a reconnect.
 - Restore usable window dimensions when saved window settings contain an undersized window.
 - Fix Windows update installation rejecting valid staged paths.
 - Localize Russian status-bar error labels and the installer failure title, and clarify Russian tooltips.
@@ -26,6 +32,15 @@ suffix is build metadata, not a separate feature release.
 
 ### Added
 
+- A non-transmitting Device Check in HackRF Settings, with firmware and USB
+  access status, automatic USB connect/disconnect detection, rescan, and
+  relevant Windows/Linux setup guidance.
+- Detect connected PortaPack Mayhem firmware and offer an explicit action to
+  switch to HackRF mode through its USB serial console; display the Mayhem
+  firmware version when available. In HackRF mode, offer separate USB reset
+  and Switch to PortaPack actions. Reset HackRF switches back to HackRF mode if
+  the USB reset first boots into Mayhem; Switch to PortaPack verifies Mayhem
+  mode. Neither action starts RF transmission.
 - An About window in the sidebar with the application version and links to GitHub,
   the license, release notes and issue tracker.
 - Stable GitHub release checks with verified downloads and user-confirmed
@@ -36,6 +51,8 @@ suffix is build metadata, not a separate feature release.
 
 ### Changed
 
+- New installations default to HackRF; RF transmission still requires
+  confirming the RF-start dialog.
 - Switch desktop and vector map rendering to WGPU. Simulator controls use drawn icons instead of bundled emoji fonts.
 - Trim unused dependency features to reduce executable size.
 - Disable text selection on static UI labels while preserving editable text fields.

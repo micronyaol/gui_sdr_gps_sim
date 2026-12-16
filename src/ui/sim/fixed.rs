@@ -232,7 +232,7 @@ fn show_static_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             Err(_) => crate::simulator::SimState::default(),
         };
 
-        super::show_status(ui, &state, crate::app::SimTab::Static, false);
+        super::show_status(app, ui, &state, crate::app::SimTab::Static, false);
 
         let progress = if state.total_steps > 0 {
             state.current_step as f32 / state.total_steps as f32

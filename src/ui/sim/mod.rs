@@ -105,50 +105,133 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
                 app.sim_interactive_stop_flag.store(true, Ordering::Relaxed);
             }
 
-            let rinex_ready = app.sim_rinex_path.is_some()
-                && app.sim_rinex_download.is_none()
-                && app.sim_rinex_analysis.is_none();
-            let coords_ready = |lat: &str, lon: &str, alt: &str| {
-                crate::app::parse_sim_location(lat, lon, alt).is_some()
-            };
-            let ready = rinex_ready
-                && match mode {
-                    SimTab::Dynamic => app.sim_motion_path.is_some() && app.sim_thread.is_none(),
-                    SimTab::Static => {
-                        app.sim_static_thread.is_none()
-                            && coords_ready(
-                                &app.sim_static_lat,
-                                &app.sim_static_lon,
-                                &app.sim_static_alt,
-                            )
-                    }
-                    SimTab::Interactive => {
-                        app.sim_interactive_thread.is_none()
-                            && coords_ready(
-                                &app.sim_interactive_lat,
-                                &app.sim_interactive_lon,
-                                &app.sim_interactive_alt,
-                            )
-                    }
-                    SimTab::Settings => false,
-                };
+            let ready = simulation_ready(app, mode);
             if ui
                 .add_enabled(ready, TransportIcon::Play.button(ui, start))
-                .on_hover_text(help)
+                .on_hover_text(
+                    if app.sim_output_type == SimOutputType::HackRf
+                        && app.hackrf_check.scan_rx.is_some()
+                    {
+                        tr(
+                            ui,
+                            "Wait for the HackRF device check to finish.",
+                            "Дождитесь завершения проверки HackRF.",
+                        )
+                    } else {
+                        help
+                    },
+                )
                 .clicked()
             {
-                match mode {
-                    SimTab::Dynamic => app.start_simulation(),
-                    SimTab::Static => app.start_static_simulation(),
-                    SimTab::Interactive => app.start_interactive_simulation(),
-                    SimTab::Settings => {}
+                if app.sim_output_type == SimOutputType::HackRf {
+                    ui.ctx().data_mut(|data| {
+                        data.insert_temp(egui::Id::new("rf_start_confirmation_open"), true);
+                    });
+                } else {
+                    start_simulation(app, mode);
                 }
             }
         });
     });
+    show_rf_confirmation(app, ui.ctx(), mode);
     ui.add_space(2.0);
     show_sim_tabs(app, ui);
     ui.separator();
+}
+
+fn simulation_ready(app: &MyApp, mode: SimTab) -> bool {
+    let rinex_ready = app.sim_rinex_path.is_some()
+        && app.sim_rinex_download.is_none()
+        && app.sim_rinex_analysis.is_none();
+    let coords_ready =
+        |lat: &str, lon: &str, alt: &str| crate::app::parse_sim_location(lat, lon, alt).is_some();
+    rinex_ready
+        && match mode {
+            SimTab::Dynamic => app.sim_motion_path.is_some() && app.sim_thread.is_none(),
+            SimTab::Static => {
+                app.sim_static_thread.is_none()
+                    && coords_ready(
+                        &app.sim_static_lat,
+                        &app.sim_static_lon,
+                        &app.sim_static_alt,
+                    )
+            }
+            SimTab::Interactive => {
+                app.sim_interactive_thread.is_none()
+                    && coords_ready(
+                        &app.sim_interactive_lat,
+                        &app.sim_interactive_lon,
+                        &app.sim_interactive_alt,
+                    )
+            }
+            SimTab::Settings => false,
+        }
+        && !(app.sim_output_type == SimOutputType::HackRf && app.hackrf_check.scan_rx.is_some())
+}
+
+fn start_simulation(app: &mut MyApp, mode: SimTab) {
+    match mode {
+        SimTab::Dynamic => app.start_simulation(),
+        SimTab::Static => app.start_static_simulation(),
+        SimTab::Interactive => app.start_interactive_simulation(),
+        SimTab::Settings => {}
+    }
+}
+
+fn show_rf_confirmation(app: &mut MyApp, ctx: &egui::Context, mode: SimTab) {
+    let id = egui::Id::new("rf_start_confirmation_open");
+    let mut open = ctx.data(|data| data.get_temp::<bool>(id).unwrap_or_default());
+    if !open {
+        return;
+    }
+
+    let mut confirmed = false;
+    let mut cancelled = false;
+    crate::ui::widgets::app_window(
+        app.language
+            .text("Confirm RF output", "Подтвердите передачу"),
+    )
+    .id(id.with("window"))
+    .open(&mut open)
+    .resizable(false)
+    .show(ctx, |ui| {
+        ui.label(tr(
+            ui,
+            "Starting this simulation will transmit RF through the HackRF.",
+            "Запуск симуляции включит передачу радиосигнала через HackRF.",
+        ));
+        ui.label(tr_format!(
+            ui,
+            "Centre frequency: {:.3} MHz · TX gain: {} dB · RF amplifier: {}",
+            "Центральная частота: {:.3} МГц · усиление TX: {} дБ · ВЧ-усилитель: {}",
+            app.sim_center_freq as f64 / 1_000_000.0,
+            app.sim_txvga_gain,
+            if app.sim_amp_enable {
+                tr(ui, "on", "включён")
+            } else {
+                tr(ui, "off", "выключен")
+            },
+        ));
+        ui.horizontal(|ui| {
+            if ui.button(tr(ui, "Cancel", "Отмена")).clicked() {
+                cancelled = true;
+            }
+            if ui
+                .button(tr(ui, "Start RF output", "Начать передачу"))
+                .clicked()
+            {
+                confirmed = true;
+            }
+        });
+    });
+
+    if confirmed || cancelled {
+        open = false;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, open));
+    if confirmed && app.sim_output_type == SimOutputType::HackRf {
+        start_simulation(app, mode);
+    }
 }
 
 fn show_sim_tabs(app: &mut MyApp, ui: &mut egui::Ui) {
@@ -237,7 +320,7 @@ pub(crate) fn show_sat_status(ui: &mut egui::Ui, table_id: &str, sats: &[SatRow]
 /// Satellite row for [`show_sat_status`]: `(prn, constellation, azimuth°, elevation°)`.
 pub(crate) type SatRow = (u8, Constellation, f64, f64);
 
-fn show_status(ui: &mut egui::Ui, state: &SimState, mode: SimTab, paused: bool) {
+fn show_status(app: &mut MyApp, ui: &mut egui::Ui, state: &SimState, mode: SimTab, paused: bool) {
     use egui::Color32;
 
     let (label, color) = match state.status {
@@ -275,24 +358,137 @@ fn show_status(ui: &mut egui::Ui, state: &SimState, mode: SimTab, paused: bool) 
     }
 
     if let Some(error) = &state.error {
-        ui.horizontal(|ui| {
-            ui.colored_label(
-                Color32::RED,
-                crate::ui::language::diagnostic_text(ui, error, "Технические подробности").as_ref(),
-            );
-            if ui
-                .small_button(tr(ui, "Copy", "Копировать"))
-                .on_hover_text(tr(
+        if let Some(failure) = classify_hackrf_failure(error) {
+            let message = match failure {
+                HackrfFailure::AccessDenied => tr(
                     ui,
-                    "Copy error message to clipboard.",
-                    "Скопировать сообщение об ошибке.",
-                ))
+                    "HackRF was detected but USB access was denied.",
+                    "HackRF обнаружен, но доступ к USB запрещён.",
+                ),
+                HackrfFailure::Disconnected => tr(
+                    ui,
+                    "HackRF USB connection was lost. Reconnect it and rescan; transmission will not restart automatically.",
+                    "Связь с HackRF по USB потеряна. Переподключите устройство и выполните поиск; передача не возобновится автоматически.",
+                ),
+                HackrfFailure::NotDetected => tr(
+                    ui,
+                    "No HackRF was detected. Check the USB connection and rescan.",
+                    "HackRF не обнаружен. Проверьте USB-подключение и выполните поиск.",
+                ),
+                HackrfFailure::Other => tr(
+                    ui,
+                    "HackRF operation failed.",
+                    "Ошибка при работе с HackRF.",
+                ),
+            };
+            ui.colored_label(Color32::RED, message);
+            if failure == HackrfFailure::AccessDenied {
+                show_usb_access_guidance(ui);
+            }
+            if ui
+                .small_button(tr(ui, "Rescan", "Повторить поиск"))
                 .clicked()
             {
-                ui.ctx().copy_text(error.clone());
+                app.sim_tab = SimTab::Settings;
             }
-        });
+            ui.collapsing(tr(ui, "Details", "Подробности"), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(error);
+                    if ui
+                        .small_button(tr(ui, "Copy", "Копировать"))
+                        .on_hover_text(tr(
+                            ui,
+                            "Copy error message to clipboard.",
+                            "Скопировать сообщение об ошибке.",
+                        ))
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(error.clone());
+                    }
+                });
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    Color32::RED,
+                    crate::ui::language::diagnostic_text(ui, error, "Подробности").as_ref(),
+                );
+                if ui.small_button(tr(ui, "Copy", "Копировать")).clicked() {
+                    ui.ctx().copy_text(error.clone());
+                }
+            });
+        }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HackrfFailure {
+    AccessDenied,
+    Disconnected,
+    NotDetected,
+    Other,
+}
+
+fn classify_hackrf_failure(error: &str) -> Option<HackrfFailure> {
+    let error = error.to_ascii_lowercase();
+    if !error.contains("hackrf") {
+        return None;
+    }
+    if is_usb_access_error(&error) {
+        Some(HackrfFailure::AccessDenied)
+    } else if is_usb_disconnected_error(&error) {
+        Some(HackrfFailure::Disconnected)
+    } else if error.contains("no hackrf device found") {
+        Some(HackrfFailure::NotDetected)
+    } else {
+        Some(HackrfFailure::Other)
+    }
+}
+
+fn is_usb_access_error(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    [
+        "access denied",
+        "permission denied",
+        "operation not permitted",
+        "insufficient permission",
+        "winusb",
+        "os error 5",
+        "error 5",
+    ]
+    .iter()
+    .any(|marker| error.contains(marker))
+}
+
+fn is_usb_disconnected_error(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    [
+        "disconnected",
+        "no such device",
+        "device not found",
+        "device has been removed",
+        "not connected",
+        "broken pipe",
+        "os error 19",
+        "error 19",
+    ]
+    .iter()
+    .any(|marker| error.contains(marker))
+}
+
+pub(super) fn show_usb_access_guidance(ui: &mut egui::Ui) {
+    #[cfg(target_os = "windows")]
+    ui.label(tr(
+        ui,
+        "Windows: install the WinUSB driver for HackRF with Zadig.",
+        "Windows: установите драйвер WinUSB для HackRF с помощью Zadig.",
+    ));
+    #[cfg(target_os = "linux")]
+    ui.label(tr(
+        ui,
+        "Linux: install a HackRF udev rule and reconnect the device.",
+        "Linux: установите правило udev для HackRF и переподключите устройство.",
+    ));
 }
 
 pub(crate) fn show_output_summary(ui: &mut egui::Ui, app: &MyApp) {
@@ -330,6 +526,32 @@ fn active_output_bytes(app: &MyApp) -> u64 {
 fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
     match &app.sim_output_type {
         SimOutputType::HackRf => {
+            let state = if is_rf_output_active(app) {
+                tr(ui, "RF output active", "Передача RF активна")
+            } else if let Some(devices) = &app.hackrf_check.devices {
+                if devices
+                    .iter()
+                    .any(|device| device.firmware_version.is_some())
+                {
+                    tr(ui, "HackRF connected — idle", "HackRF подключён — ожидание")
+                } else if devices.is_empty() {
+                    tr(ui, "HackRF not detected", "HackRF не обнаружен")
+                } else {
+                    tr(
+                        ui,
+                        "HackRF detected but inaccessible",
+                        "HackRF обнаружен, но недоступен",
+                    )
+                }
+            } else if app.hackrf_check.error.is_some() {
+                tr(ui, "HackRF check failed", "Ошибка проверки HackRF")
+            } else {
+                tr(
+                    ui,
+                    "HackRF selected — status unknown",
+                    "Выбран HackRF — состояние неизвестно",
+                )
+            };
             let amp = if app.sim_amp_enable {
                 tr(ui, "on", "включён")
             } else {
@@ -338,8 +560,8 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
             (
                 tr_format!(
                     ui,
-                    "Output: HackRF · {:.2} MHz · TX {} dB · amp {amp}",
-                    "Выход: HackRF · {:.2} МГц · TX {} дБ · усилитель {amp}",
+                    "{state} · {:.2} MHz · TX {} dB · amp {amp}",
+                    "{state} · {:.2} МГц · TX {} дБ · усилитель {amp}",
                     app.sim_center_freq as f64 / 1_000_000.0,
                     app.sim_txvga_gain,
                 ),
@@ -361,8 +583,8 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
             (
                 tr_format!(
                     ui,
-                    "Output: IQ file · {file_name}",
-                    "Выход: файл IQ · {file_name}",
+                    "File output · IQ · {file_name}",
+                    "Вывод в файл · IQ · {file_name}",
                 ),
                 tr_format!(
                     ui,
@@ -382,8 +604,8 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
             (
                 tr_format!(
                     ui,
-                    "Output: PortaPack C8 · {file_name}",
-                    "Выход: PortaPack C8 · {file_name}",
+                    "File output · PortaPack C8 · {file_name}",
+                    "Вывод в файл · PortaPack C8 · {file_name}",
                 ),
                 tr_format!(
                     ui,
@@ -434,6 +656,20 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
             .to_owned(),
         ),
     }
+}
+
+fn is_rf_output_active(app: &MyApp) -> bool {
+    [
+        &app.sim_state,
+        &app.sim_static_state,
+        &app.sim_interactive_state,
+    ]
+    .into_iter()
+    .any(|state| {
+        state
+            .lock()
+            .is_ok_and(|state| state.status == SimStatus::Running)
+    })
 }
 
 fn show_position(ui: &mut egui::Ui, state: &SimState) {
@@ -506,9 +742,12 @@ mod tests {
         };
 
         for (output_type, expected) in [
-            (SimOutputType::HackRf, "Output: HackRF"),
-            (SimOutputType::IqFile, "Output: IQ file · test.iq"),
-            (SimOutputType::PortaPackC8, "Output: PortaPack C8 · test.C8"),
+            (SimOutputType::HackRf, "HackRF selected — status unknown"),
+            (SimOutputType::IqFile, "File output · IQ · test.iq"),
+            (
+                SimOutputType::PortaPackC8,
+                "File output · PortaPack C8 · test.C8",
+            ),
             (SimOutputType::Udp, "Output: UDP · 192.0.2.1:4567"),
             (SimOutputType::Tcp, "Output: TCP server · port 4321"),
             (SimOutputType::Null, "Output: Null · samples discarded"),
@@ -527,6 +766,61 @@ mod tests {
                 }),
                 "missing output summary: {expected}"
             );
+        }
+    }
+
+    #[test]
+    fn hackrf_failures_are_distinguished_for_actionable_messages() {
+        assert_eq!(
+            super::classify_hackrf_failure("HackRF error: USB error: access denied"),
+            Some(super::HackrfFailure::AccessDenied)
+        );
+        assert_eq!(
+            super::classify_hackrf_failure("HackRF transfer error: device disconnected"),
+            Some(super::HackrfFailure::Disconnected)
+        );
+        assert_eq!(
+            super::classify_hackrf_failure("No HackRF device found"),
+            Some(super::HackrfFailure::NotDetected)
+        );
+    }
+
+    #[test]
+    fn first_run_output_defaults_to_hackrf() {
+        assert!(SimOutputType::default() == SimOutputType::HackRf);
+        assert!(MyApp::default().sim_output_type == SimOutputType::HackRf);
+    }
+
+    #[test]
+    fn hackrf_output_summary_distinguishes_idle_and_active() {
+        let context = crate::ui::fonts::test_context();
+        let mut app = MyApp {
+            sim_output_type: SimOutputType::HackRf,
+            ..MyApp::default()
+        };
+        app.hackrf_check.devices = Some(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+            firmware_version: Some("2024.02.1".to_owned()),
+            error: None,
+        }]);
+        set_language(&context, Language::English);
+
+        for (status, expected) in [
+            (crate::simulator::SimStatus::Idle, "HackRF connected — idle"),
+            (crate::simulator::SimStatus::Running, "RF output active"),
+        ] {
+            if let Ok(mut state) = app.sim_state.lock() {
+                state.status = status;
+            }
+            let output =
+                crate::ui::fonts::run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        show_output_summary(ui, &app);
+                    });
+                });
+            assert!(output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text)
+                    if text.galley.text().starts_with(expected))
+            }));
         }
     }
 }

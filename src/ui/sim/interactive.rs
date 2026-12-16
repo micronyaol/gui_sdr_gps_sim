@@ -472,7 +472,7 @@ fn show_interactive_controls(app: &mut MyApp, ui: &mut egui::Ui, ctx: &egui::Con
             Err(_) => crate::simulator::SimState::default(),
         };
 
-        super::show_status(ui, &state, crate::app::SimTab::Interactive, false);
+        super::show_status(app, ui, &state, crate::app::SimTab::Interactive, false);
 
         let progress = if state.total_steps > 0 {
             state.current_step as f32 / state.total_steps as f32

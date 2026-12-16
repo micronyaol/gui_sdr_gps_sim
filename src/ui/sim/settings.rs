@@ -2,7 +2,7 @@
 
 use eframe::egui;
 
-use crate::app::MyApp;
+use crate::app::{HackrfModeAction, HackrfOperatingMode, MyApp};
 use crate::ui::language::{tr, tr_format};
 use crate::ui::widgets::{app_window, group_full_width, section_title};
 
@@ -237,12 +237,23 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     });
 
     if app.sim_output_type == crate::simulator::SimOutputType::HackRf {
+        if !either_running
+            && app.hackrf_check.scan_rx.is_none()
+            && app.hackrf_check.monitor_rx.is_none()
+            && app.hackrf_check.devices.is_none()
+            && app.hackrf_check.error.is_none()
+        {
+            app.rescan_hackrf();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
         ui.add_space(8.0);
 
         // ── HackRF settings ───────────────────────────────────────────────────
         ui.add_enabled_ui(!either_running, |ui| {
             group_full_width(ui, |ui| {
                 section_title(ui, ("HackRF Settings", "Настройки HackRF"));
+                show_hackrf_device_check(app, ui, !either_running);
 
                 ui.horizontal(|ui| {
                     ui.label(tr(ui, "TX VGA Gain:", "Усиление TX VGA:")).on_hover_text(tr(ui,
@@ -505,9 +516,335 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
     }
 }
 
+fn show_hackrf_device_check(app: &mut MyApp, ui: &mut egui::Ui, can_scan: bool) {
+    ui.horizontal(|ui| {
+        let (status, color) = hackrf_check_summary(ui, &app.hackrf_check);
+        ui.label(egui::RichText::new(status).strong().color(color));
+        if app.hackrf_check.scan_rx.is_some() {
+            ui.spinner();
+        }
+        if ui
+            .add_enabled(
+                can_scan
+                    && app.hackrf_check.scan_rx.is_none()
+                    && !app.hackrf_check.mode_action_running
+                    && !app.hackrf_check.mode_action_sent,
+                egui::Button::new(tr(ui, "Rescan", "Повторить поиск")),
+            )
+            .clicked()
+        {
+            app.rescan_hackrf();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    });
+
+    if let Some(action) = app.hackrf_check.mode_action {
+        if app.hackrf_check.mode_action_running || app.hackrf_check.mode_action_sent {
+            show_hackrf_mode_action_progress(ui, action, app.hackrf_check.mode_action_sent);
+        }
+    } else {
+        match HackrfOperatingMode::detect(&app.hackrf_check) {
+            HackrfOperatingMode::Mayhem => {
+                show_hackrf_mode_action_button(app, ui, can_scan, HackrfModeAction::SwitchToHackRf);
+            }
+            HackrfOperatingMode::HackRf => {
+                ui.horizontal(|ui| {
+                    show_hackrf_mode_action_button(
+                        app,
+                        ui,
+                        can_scan,
+                        HackrfModeAction::ResetHackRf,
+                    );
+                    show_hackrf_mode_action_button(
+                        app,
+                        ui,
+                        can_scan,
+                        HackrfModeAction::SwitchToPortaPack,
+                    );
+                });
+            }
+            HackrfOperatingMode::Checking
+            | HackrfOperatingMode::NotDetected
+            | HackrfOperatingMode::Unknown => {}
+        }
+    }
+
+    if !can_scan {
+        ui.label(tr(
+            ui,
+            "Device checks are paused during a simulation.",
+            "Проверка устройства недоступна во время симуляции.",
+        ));
+    }
+
+    if let Some(error) = &app.hackrf_check.error {
+        show_device_check_error(ui, error);
+    }
+
+    show_hackrf_mode_action_status(app, ui);
+
+    if let Some(devices) = &app.hackrf_check.devices {
+        show_hackrf_devices(ui, devices);
+    }
+}
+
+fn show_hackrf_mode_action_status(app: &MyApp, ui: &mut egui::Ui) {
+    if let Some(error) = &app.hackrf_check.portapack_error {
+        ui.colored_label(
+            egui::Color32::RED,
+            tr(
+                ui,
+                "Could not read PortaPack information.",
+                "Не удалось прочитать данные PortaPack.",
+            ),
+        );
+        ui.collapsing(tr(ui, "Details", "Подробности"), |ui| {
+            ui.label(error)
+        });
+    }
+    if let Some(error) = &app.hackrf_check.mode_action_error {
+        ui.colored_label(
+            egui::Color32::RED,
+            tr(
+                ui,
+                "HackRF mode action failed.",
+                "Не удалось изменить режим HackRF.",
+            ),
+        );
+        ui.collapsing(tr(ui, "Details", "Подробности"), |ui| {
+            ui.label(error)
+        });
+    }
+}
+
+fn show_hackrf_mode_action_button(
+    app: &mut MyApp,
+    ui: &mut egui::Ui,
+    can_scan: bool,
+    action: HackrfModeAction,
+) {
+    if ui
+        .add_enabled(
+            can_scan
+                && app.hackrf_check.scan_rx.is_none()
+                && app.hackrf_check.mode_action_rx.is_none()
+                && !app.hackrf_check.mode_action_running
+                && !app.hackrf_check.mode_action_sent,
+            egui::Button::new(match action {
+                HackrfModeAction::SwitchToHackRf => {
+                    tr(ui, "Switch to HackRF mode", "Переключить в режим HackRF")
+                }
+                HackrfModeAction::ResetHackRf => tr(ui, "Reset HackRF", "Перезагрузить HackRF"),
+                HackrfModeAction::SwitchToPortaPack => {
+                    tr(ui, "Switch to PortaPack", "Переключить в режим PortaPack")
+                }
+            }),
+        )
+        .on_hover_text(tr(
+            ui,
+            match action {
+                HackrfModeAction::SwitchToHackRf => {
+                    "Sends Mayhem's `hackrf` command. This does not start RF transmission."
+                }
+                HackrfModeAction::ResetHackRf => {
+                    "Resets the device and returns it to HackRF mode, switching back from Mayhem if needed. This does not start RF transmission."
+                }
+                HackrfModeAction::SwitchToPortaPack => {
+                    "Sends a USB reset and succeeds only if PortaPack Mayhem mode is detected. This does not start RF transmission."
+                }
+            },
+            match action {
+                HackrfModeAction::SwitchToHackRf => {
+                    "Отправляет команду Mayhem `hackrf`. Передача по радио не запускается."
+                }
+                HackrfModeAction::ResetHackRf => {
+                    "Перезагружает устройство и возвращает его в режим HackRF, при необходимости переключаясь обратно из Mayhem. Передача по радио не запускается."
+                }
+                HackrfModeAction::SwitchToPortaPack => {
+                    "Отправляет команду сброса USB; действие считается успешным, только если обнаружен режим PortaPack Mayhem. Передача по радио не запускается."
+                }
+            },
+        ))
+        .clicked()
+    {
+        app.start_hackrf_mode_action(action, ui.ctx().clone());
+    }
+}
+
+fn show_hackrf_mode_action_progress(
+    ui: &mut egui::Ui,
+    action: HackrfModeAction,
+    waiting_for_reconnect: bool,
+) {
+    if waiting_for_reconnect {
+        let message = match action {
+            HackrfModeAction::SwitchToHackRf | HackrfModeAction::ResetHackRf => {
+                tr(ui, "Waiting for HackRF mode…", "Ожидание режима HackRF…")
+            }
+            HackrfModeAction::SwitchToPortaPack => tr(
+                ui,
+                "Waiting for PortaPack Mayhem mode…",
+                "Ожидание режима PortaPack Mayhem…",
+            ),
+        };
+        ui.label(message);
+    } else {
+        ui.spinner();
+        let message = match action {
+            HackrfModeAction::SwitchToHackRf => tr(
+                ui,
+                "Switching to HackRF mode…",
+                "Переключение в режим HackRF…",
+            ),
+            HackrfModeAction::ResetHackRf => tr(ui, "Resetting HackRF…", "Перезагрузка HackRF…"),
+            HackrfModeAction::SwitchToPortaPack => tr(
+                ui,
+                "Switching to PortaPack…",
+                "Переключение в режим PortaPack…",
+            ),
+        };
+        ui.label(message);
+    }
+}
+
+fn hackrf_check_summary(
+    ui: &egui::Ui,
+    check: &crate::app::HackrfCheckState,
+) -> (String, egui::Color32) {
+    if check.scan_rx.is_some()
+        || (check.monitor_rx.is_some() && check.devices.is_none() && check.error.is_none())
+    {
+        return (
+            tr(ui, "Checking HackRF…", "Проверка HackRF…").to_owned(),
+            egui::Color32::GRAY,
+        );
+    }
+    if check.portapack_port.is_some() && check.devices.as_ref().is_none_or(Vec::is_empty) {
+        let version = check.portapack_version.as_deref().map_or_else(
+            || tr(ui, " (version unavailable)", " (версия недоступна)").to_owned(),
+            |version| format!(" {version}"),
+        );
+        return (
+            tr_format!(
+                ui,
+                "PortaPack Mayhem{version} detected",
+                "Обнаружен PortaPack Mayhem{version}",
+            ),
+            ui.visuals().text_color(),
+        );
+    }
+    if check.error.is_some() {
+        return (
+            tr(ui, "HackRF check failed", "Ошибка проверки HackRF").to_owned(),
+            egui::Color32::RED,
+        );
+    }
+    match &check.devices {
+        None => (
+            tr(ui, "HackRF status unknown", "Состояние HackRF неизвестно").to_owned(),
+            egui::Color32::GRAY,
+        ),
+        Some(devices) if devices.is_empty() => (
+            tr(ui, "HackRF not detected", "HackRF не обнаружен").to_owned(),
+            egui::Color32::RED,
+        ),
+        Some(devices)
+            if devices
+                .iter()
+                .all(|device| device.firmware_version.is_some()) =>
+        {
+            if devices.len() == 1 {
+                let version = devices
+                    .first()
+                    .and_then(|device| device.firmware_version.as_deref())
+                    .unwrap_or_default();
+                (
+                    tr_format!(ui, "HackRF {version} OK", "HackRF {version} — OK",),
+                    ui.visuals().text_color(),
+                )
+            } else {
+                (
+                    tr_format!(
+                        ui,
+                        "{} HackRF devices OK",
+                        "Устройств HackRF: {} — OK",
+                        devices.len()
+                    ),
+                    ui.visuals().text_color(),
+                )
+            }
+        }
+        Some(_) => (
+            tr(
+                ui,
+                "HackRF detected — access issue",
+                "HackRF обнаружен — проблема доступа",
+            )
+            .to_owned(),
+            egui::Color32::RED,
+        ),
+    }
+}
+
+fn show_device_check_error(ui: &mut egui::Ui, error: &str) {
+    ui.colored_label(
+        egui::Color32::RED,
+        tr(ui, "HackRF check failed.", "Проверка HackRF не удалась."),
+    );
+    if super::is_usb_access_error(error) {
+        super::show_usb_access_guidance(ui);
+    }
+    ui.collapsing(tr(ui, "Details", "Подробности"), |ui| {
+        ui.label(error)
+    });
+}
+
+fn show_hackrf_devices(ui: &mut egui::Ui, devices: &[crate::gps_sim::hackrf::HackrfDeviceStatus]) {
+    if devices.len() <= 1 {
+        return;
+    }
+    for (index, device) in devices.iter().enumerate() {
+        ui.label(tr_format!(ui, "HackRF One {}", "HackRF One {}", index + 1));
+        if let Some(version) = &device.firmware_version {
+            ui.colored_label(
+                ui.visuals().text_color(),
+                tr_format!(ui, "HackRF {version} OK", "HackRF {version} — OK",),
+            );
+        } else if let Some(error) = &device.error {
+            show_device_status_error(ui, error);
+        }
+    }
+}
+
+fn show_device_status_error(ui: &mut egui::Ui, error: &str) {
+    let message = if super::is_usb_disconnected_error(error) {
+        tr(
+            ui,
+            "Device disconnected during check.",
+            "Устройство отключилось во время проверки.",
+        )
+    } else if super::is_usb_access_error(error) {
+        super::show_usb_access_guidance(ui);
+        tr(
+            ui,
+            "Detected but inaccessible.",
+            "Обнаружен, но недоступен.",
+        )
+    } else {
+        tr(
+            ui,
+            "Detected, but firmware could not be read.",
+            "Обнаружен, но не удалось прочитать прошивку.",
+        )
+    };
+    ui.colored_label(egui::Color32::RED, message);
+    ui.collapsing(tr(ui, "Details", "Подробности"), |ui| {
+        ui.label(error)
+    });
+}
+
 /// RINEX navigation-file controls: source format, file selection, download and status.
-///
-/// Used by the Settings tab. `ui.close()` only has an effect inside a menu.
 fn show_rinex_file_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     let busy = app.rinex_busy();
 
@@ -845,10 +1182,17 @@ mod tests {
     use crate::{MyApp, simulator::SimOutputType};
     use eframe::egui;
 
-    fn renders_hackrf_settings(output_type: SimOutputType) -> bool {
+    fn renders_hackrf_settings(output_type: SimOutputType) -> (bool, bool) {
         let context = crate::ui::fonts::test_context();
         let mut app = MyApp {
             sim_output_type: output_type,
+            hackrf_check: crate::app::HackrfCheckState {
+                devices: Some(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+                    firmware_version: Some("v2.4.0".to_owned()),
+                    error: None,
+                }]),
+                ..crate::app::HackrfCheckState::default()
+            },
             ..MyApp::default()
         };
         let output = run_test_ui(
@@ -867,24 +1211,260 @@ mod tests {
             },
         );
 
-        output.shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Text(text)
-                if text.galley.text().contains("HackRF Settings"))
-        })
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        (
+            rendered_text.contains("HackRF Settings"),
+            rendered_text.contains("HackRF v2.4.0 OK"),
+        )
     }
 
     #[test]
     fn hackrf_settings_are_only_shown_for_hackrf_output() {
-        assert!(renders_hackrf_settings(SimOutputType::HackRf));
+        assert_eq!(renders_hackrf_settings(SimOutputType::HackRf), (true, true));
         for output_type in [
             SimOutputType::IqFile,
             SimOutputType::Udp,
             SimOutputType::Tcp,
             SimOutputType::Null,
         ] {
-            assert!(!renders_hackrf_settings(output_type));
+            assert_eq!(renders_hackrf_settings(output_type), (false, false));
         }
-        assert!(!renders_hackrf_settings(SimOutputType::PortaPackC8));
+        assert_eq!(
+            renders_hackrf_settings(SimOutputType::PortaPackC8),
+            (false, false)
+        );
+    }
+
+    #[test]
+    fn firmware_status_uses_the_compact_hackrf_ok_label() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let check = crate::app::HackrfCheckState {
+            devices: Some(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+                firmware_version: Some("v2.4.0".to_owned()),
+                error: None,
+            }]),
+            ..crate::app::HackrfCheckState::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let (summary, _) = super::hackrf_check_summary(ui, &check);
+                ui.label(summary);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("HackRF v2.4.0 OK"));
+        assert!(!rendered_text.contains("Device Check"));
+    }
+
+    #[test]
+    fn missing_hackrf_status_is_shown_once_without_device_identifiers() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let mut app = MyApp {
+            hackrf_check: crate::app::HackrfCheckState {
+                devices: Some(Vec::new()),
+                ..crate::app::HackrfCheckState::default()
+            },
+            ..MyApp::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                super::show_hackrf_device_check(&mut app, ui, true);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert_eq!(rendered_text.matches("HackRF not detected").count(), 1);
+        assert!(!rendered_text.contains("Switch to HackRF mode"));
+        assert!(!rendered_text.contains("Reset HackRF"));
+        assert!(!rendered_text.contains("test-serial"));
+    }
+
+    #[test]
+    fn detected_portapack_replaces_missing_hackrf_and_offers_mode_switch() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let mut app = MyApp {
+            hackrf_check: crate::app::HackrfCheckState {
+                devices: Some(Vec::new()),
+                portapack_port: Some("COM9".to_owned()),
+                portapack_version: Some("v2026.12.16".to_owned()),
+                ..crate::app::HackrfCheckState::default()
+            },
+            ..MyApp::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                super::show_hackrf_device_check(&mut app, ui, true);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("PortaPack Mayhem v2026.12.16 detected"));
+        assert!(rendered_text.contains("Switch to HackRF mode"));
+        assert!(!rendered_text.contains("Monitoring"));
+        assert!(!rendered_text.contains("HackRF mode leaves the Mayhem UI"));
+        assert!(!rendered_text.contains("HackRF not detected"));
+        assert!(!rendered_text.contains("COM9"));
+    }
+
+    #[test]
+    fn detected_hackrf_offers_reset_and_portapack_switch_actions() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let mut app = MyApp {
+            hackrf_check: crate::app::HackrfCheckState {
+                devices: Some(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+                    firmware_version: Some("v2.4.0".to_owned()),
+                    error: None,
+                }]),
+                ..crate::app::HackrfCheckState::default()
+            },
+            ..MyApp::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                super::show_hackrf_device_check(&mut app, ui, true);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("HackRF v2.4.0 OK"));
+        assert!(rendered_text.contains("Reset HackRF"));
+        assert!(rendered_text.contains("Switch to PortaPack"));
+        assert!(!rendered_text.contains("Switch to HackRF mode"));
+    }
+
+    #[test]
+    fn portapack_switch_waiting_state_remains_visible_during_usb_reenumeration() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let mut app = MyApp {
+            hackrf_check: crate::app::HackrfCheckState {
+                mode_action: Some(crate::app::HackrfModeAction::SwitchToPortaPack),
+                mode_action_sent: true,
+                ..crate::app::HackrfCheckState::default()
+            },
+            ..MyApp::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                super::show_hackrf_device_check(&mut app, ui, true);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("Waiting for PortaPack Mayhem mode"));
+    }
+
+    #[test]
+    fn hackrf_reset_waits_for_hackrf_mode() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let mut app = MyApp {
+            hackrf_check: crate::app::HackrfCheckState {
+                mode_action: Some(crate::app::HackrfModeAction::ResetHackRf),
+                mode_action_sent: true,
+                ..crate::app::HackrfCheckState::default()
+            },
+            ..MyApp::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                super::show_hackrf_device_check(&mut app, ui, true);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("Waiting for HackRF mode"));
+    }
+
+    #[test]
+    fn portapack_switch_waits_for_mayhem_mode_confirmation() {
+        let context = crate::ui::fonts::test_context();
+        crate::ui::language::set_language(&context, crate::app::Language::English);
+        let mut app = MyApp {
+            hackrf_check: crate::app::HackrfCheckState {
+                mode_action: Some(crate::app::HackrfModeAction::SwitchToPortaPack),
+                mode_action_sent: true,
+                ..crate::app::HackrfCheckState::default()
+            },
+            ..MyApp::default()
+        };
+        let output = run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                super::show_hackrf_device_check(&mut app, ui, true);
+            });
+        });
+        let rendered_text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(rendered_text.contains("Waiting for PortaPack Mayhem mode"));
     }
 
     #[test]

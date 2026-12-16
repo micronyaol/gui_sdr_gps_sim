@@ -30,6 +30,10 @@ pub fn update(app: &mut MyApp, root_ui: &mut egui::Ui) {
     let ctx = root_ui.ctx().clone();
     app.clear_missing_rinex();
     app.update_state.poll();
+    app.poll_hackrf_check();
+    if app.hackrf_check.scan_rx.is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
     if app.update_state.is_busy() {
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -805,17 +809,17 @@ mod tests {
         for (output_type, expected, sample_rate) in [
             (
                 SimOutputType::HackRf,
-                "Output: HackRF · 1575.42 MHz · TX 47 dB · amp off",
+                "HackRF selected — status unknown · 1575.42 MHz · TX 47 dB · amp off",
                 "3.00 MS/s",
             ),
             (
                 SimOutputType::IqFile,
-                "Output: IQ file · static.iq",
+                "File output · IQ · static.iq",
                 "3.00 MS/s",
             ),
             (
                 SimOutputType::PortaPackC8,
-                "Output: PortaPack C8 · static.C8",
+                "File output · PortaPack C8 · static.C8",
                 "3.00 MS/s",
             ),
             (

@@ -288,7 +288,7 @@ The starting position has the same coordinate limits as [Static mode](#static-mo
 
 ### Simulator settings
 
-The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started. HackRF RF controls appear only when HackRF is selected; sample-rate controls are also available for PortaPack C8.
+The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started. When HackRF is selected, its settings block shows the live USB connection status and firmware (`HackRF <version> OK`), with a Rescan button and platform-specific driver or permission guidance when access fails. The app detects whether the device is in Mayhem-console or HackRF USB mode. In Mayhem mode it shows the firmware version and **Switch to HackRF mode**, which sends Mayhem's `hackrf` console command. In HackRF mode it offers **Reset HackRF** and **Switch to PortaPack** separately. Reset HackRF returns the device to HackRF mode: if the USB reset boots a PortaPack into Mayhem, the app sends Mayhem's `hackrf` command and verifies HackRF mode. Switch to PortaPack sends the USB reset and reports success only if the Mayhem console reappears. These controls never start RF transmission. The device check retries transient firmware-info reads after Mayhem reconnects. The app automatically detects USB connection and disconnection events and does not restart transmission. HackRF RF controls appear only when HackRF is selected; sample-rate controls are also available for PortaPack C8. HackRF is the default output, and **Start RF output** requires explicit confirmation before transmission begins.
 
 #### SDR output
 
@@ -348,7 +348,7 @@ The simulator tracks up to 24 channels across enabled constellations.
 
 | Output | Description |
 |---|---|
-| **HackRF** (default) | Transmit via a connected HackRF One. Uses the TX VGA gain and amp settings above. |
+| **HackRF** (default) | Transmit via a connected HackRF One after confirming **Start RF output**. Uses the TX VGA gain and amp settings above. |
 | **IQ File** | Write raw signed 8-bit interleaved IQ samples to a binary file (`[I0, Q0, I1, Q1, …]`). |
 | **PortaPack C8** | Write a `.C8` file for the Mayhem GPS Sim app and a matching `.TXT` file containing the GPS L1 centre frequency and selected sample rate. Uses the same Auto/manual sample-rate setting as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility. Copy both files into the SD card's `GPS/` folder. Galileo at 2.6 MSPS has a truncated spectrum; use GPS-only for full-band PortaPack playback. |
 | **UDP stream** | Stream IQ bytes to a UDP destination (e.g. `127.0.0.1:4567`). Packets are 32 768 bytes. |

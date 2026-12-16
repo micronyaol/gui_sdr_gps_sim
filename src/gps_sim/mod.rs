@@ -43,6 +43,7 @@ pub mod inav;
 pub mod ionosphere;
 pub mod navmsg;
 pub mod orbit;
+pub(crate) mod portapack;
 pub mod rinex;
 pub mod signal;
 pub mod troposphere;

@@ -94,6 +94,96 @@ struct LocationMigration {
     initial_map_lookup_pending: bool,
 }
 
+#[derive(Default)]
+pub(crate) struct HackrfCheckState {
+    pub(crate) scan_rx: Option<mpsc::Receiver<HackrfMonitorUpdate>>,
+    pub(crate) monitor_rx: Option<mpsc::Receiver<HackrfMonitorUpdate>>,
+    pub(crate) mode_action_rx: Option<mpsc::Receiver<Result<HackrfOperatingMode, String>>>,
+    pub(crate) devices: Option<Vec<crate::gps_sim::hackrf::HackrfDeviceStatus>>,
+    pub(crate) error: Option<String>,
+    pub(crate) portapack_port: Option<String>,
+    pub(crate) portapack_version: Option<String>,
+    pub(crate) portapack_error: Option<String>,
+    pub(crate) mode_action: Option<HackrfModeAction>,
+    pub(crate) mode_action_target: Option<HackrfOperatingMode>,
+    pub(crate) mode_action_running: bool,
+    pub(crate) mode_action_sent: bool,
+    pub(crate) mode_action_error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HackrfOperatingMode {
+    Checking,
+    Mayhem,
+    HackRf,
+    NotDetected,
+    Unknown,
+}
+
+impl HackrfOperatingMode {
+    pub(crate) fn detect(check: &HackrfCheckState) -> Self {
+        if check
+            .devices
+            .as_ref()
+            .is_some_and(|devices| !devices.is_empty())
+        {
+            return Self::HackRf;
+        }
+        if check.portapack_port.is_some() {
+            return Self::Mayhem;
+        }
+        if check.scan_rx.is_some()
+            || (check.monitor_rx.is_some() && check.devices.is_none() && check.error.is_none())
+        {
+            return Self::Checking;
+        }
+        if check.devices.as_ref().is_some_and(Vec::is_empty) && check.error.is_none() {
+            return Self::NotDetected;
+        }
+        Self::Unknown
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HackrfModeAction {
+    SwitchToHackRf,
+    ResetHackRf,
+    SwitchToPortaPack,
+}
+
+pub(crate) struct HackrfMonitorUpdate {
+    devices: Result<Vec<crate::gps_sim::hackrf::HackrfDeviceStatus>, String>,
+    portapack_port: Result<Option<String>, String>,
+    portapack_version: Option<Result<Option<String>, String>>,
+}
+
+fn query_portapack_version(port: Option<&str>) -> Option<Result<Option<String>, String>> {
+    port.map(crate::gps_sim::portapack::read_mayhem_version_with_retry)
+}
+
+fn send_hackrf_monitor_update(
+    sender: &mpsc::Sender<HackrfMonitorUpdate>,
+    ctx: &egui::Context,
+    result: HackrfMonitorUpdate,
+) {
+    if sender.send(result).is_ok() {
+        ctx.request_repaint();
+    }
+}
+
+fn scan_hackrf_devices() -> HackrfMonitorUpdate {
+    let portapack_port = crate::gps_sim::portapack::find_mayhem_console();
+    let portapack_version = match &portapack_port {
+        Ok(Some(port)) => query_portapack_version(Some(port)),
+        Ok(None) | Err(_) => None,
+    };
+    HackrfMonitorUpdate {
+        devices: crate::gps_sim::hackrf::HackRF::check_devices().map_err(|error| error.to_string()),
+        portapack_port,
+        portapack_version,
+    }
+}
+
 /// Top-level application state, persisted across sessions via eframe storage.
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
@@ -484,6 +574,10 @@ pub struct MyApp {
     /// Output sink type.
     pub sim_output_type: crate::simulator::SimOutputType,
 
+    /// Non-persisted result and worker for the Settings `HackRF` Device Check.
+    #[serde(skip)]
+    pub(crate) hackrf_check: HackrfCheckState,
+
     /// Path for IQ file output.
     pub sim_iq_file_path: String,
 
@@ -706,6 +800,7 @@ impl Default for MyApp {
             sim_log_enable: false,
             sim_log_path: String::new(),
             sim_output_type: crate::simulator::SimOutputType::HackRf,
+            hackrf_check: HackrfCheckState::default(),
             sim_iq_file_path: "output.iq".to_owned(),
             sim_portapack_c8_path: "gps.C8".to_owned(),
             sim_udp_addr: "127.0.0.1:4567".to_owned(),
@@ -736,6 +831,265 @@ impl Default for MyApp {
 }
 
 impl MyApp {
+    pub(crate) fn rescan_hackrf(&mut self) {
+        if self.hackrf_check.scan_rx.is_some() {
+            return;
+        }
+
+        self.hackrf_check.error = None;
+        self.hackrf_check.devices = None;
+        self.hackrf_check.portapack_port = None;
+        self.hackrf_check.portapack_version = None;
+        self.hackrf_check.portapack_error = None;
+        let (sender, receiver) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("hackrf-device-check".to_owned())
+            .spawn(move || {
+                let result = scan_hackrf_devices();
+                if sender.send(result).is_err() {
+                    log::debug!("HackRF device-check result receiver was dropped");
+                }
+            }) {
+            Ok(_) => self.hackrf_check.scan_rx = Some(receiver),
+            Err(error) => self.hackrf_check.error = Some(error.to_string()),
+        }
+    }
+
+    pub(crate) fn poll_hackrf_check(&mut self) {
+        while let Some(receiver) = self.hackrf_check.monitor_rx.as_ref() {
+            match receiver.try_recv() {
+                Ok(update) => self.apply_hackrf_monitor_update(update),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.hackrf_check.monitor_rx = None;
+                    if self.hackrf_check.error.is_none() {
+                        self.hackrf_check.error =
+                            Some("HackRF USB connection monitor stopped unexpectedly".to_owned());
+                    }
+                    break;
+                }
+            }
+        }
+
+        let result = self
+            .hackrf_check
+            .scan_rx
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv);
+        match result {
+            Some(Ok(update)) => {
+                self.apply_hackrf_monitor_update(update);
+                self.hackrf_check.scan_rx = None;
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.hackrf_check.error =
+                    Some("HackRF device check stopped unexpectedly".to_owned());
+                self.hackrf_check.scan_rx = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+
+        let result = self
+            .hackrf_check
+            .mode_action_rx
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv);
+        match result {
+            Some(Ok(Ok(target_mode))) => {
+                self.hackrf_check.mode_action_running = false;
+                self.hackrf_check.mode_action_sent = true;
+                self.hackrf_check.mode_action_target = Some(target_mode);
+                self.hackrf_check.mode_action_rx = None;
+                if HackrfOperatingMode::detect(&self.hackrf_check) == target_mode {
+                    self.hackrf_check.mode_action = None;
+                    self.hackrf_check.mode_action_target = None;
+                    self.hackrf_check.mode_action_sent = false;
+                }
+            }
+            Some(Ok(Err(error))) => {
+                self.hackrf_check.mode_action_running = false;
+                self.hackrf_check.mode_action = None;
+                self.hackrf_check.mode_action_target = None;
+                self.hackrf_check.mode_action_error = Some(error);
+                self.hackrf_check.mode_action_rx = None;
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.hackrf_check.mode_action_running = false;
+                self.hackrf_check.mode_action = None;
+                self.hackrf_check.mode_action_target = None;
+                self.hackrf_check.mode_action_error =
+                    Some("HackRF mode action worker stopped unexpectedly".to_owned());
+                self.hackrf_check.mode_action_rx = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+    }
+
+    fn apply_hackrf_monitor_update(&mut self, update: HackrfMonitorUpdate) {
+        match update.devices {
+            Ok(devices) => {
+                self.hackrf_check.devices = Some(devices);
+                self.hackrf_check.error = None;
+            }
+            Err(error) => {
+                self.hackrf_check.devices = None;
+                self.hackrf_check.error = Some(error);
+            }
+        }
+        match update.portapack_port {
+            Ok(port) => {
+                self.hackrf_check.portapack_port = port;
+                self.hackrf_check.portapack_error = None;
+            }
+            Err(error) => {
+                self.hackrf_check.portapack_port = None;
+                self.hackrf_check.portapack_error = Some(error);
+            }
+        }
+        if let Some(version) = update.portapack_version {
+            match version {
+                Ok(version) => {
+                    self.hackrf_check.portapack_version = version;
+                    self.hackrf_check.portapack_error = None;
+                }
+                Err(error) => self.hackrf_check.portapack_error = Some(error),
+            }
+        } else if self.hackrf_check.portapack_port.is_none() {
+            self.hackrf_check.portapack_version = None;
+            self.hackrf_check.portapack_error = None;
+        }
+        if self.hackrf_check.mode_action_sent
+            && self.hackrf_check.mode_action_target
+                == Some(HackrfOperatingMode::detect(&self.hackrf_check))
+        {
+            self.hackrf_check.mode_action = None;
+            self.hackrf_check.mode_action_target = None;
+            self.hackrf_check.mode_action_sent = false;
+        }
+    }
+
+    pub(crate) fn start_hackrf_mode_action(
+        &mut self,
+        action: HackrfModeAction,
+        ctx: egui::Context,
+    ) {
+        if self.hackrf_check.mode_action_rx.is_some() {
+            return;
+        }
+        if !self.can_start_hackrf_mode_action(action) {
+            self.hackrf_check.mode_action_error =
+                Some("The device mode changed; rescan and try again".to_owned());
+            self.rescan_hackrf();
+            return;
+        }
+        self.hackrf_check.mode_action_error = None;
+        self.hackrf_check.mode_action = Some(action);
+        self.hackrf_check.mode_action_target = None;
+        self.hackrf_check.mode_action_running = true;
+        self.hackrf_check.mode_action_sent = false;
+        let port_name = self.hackrf_check.portapack_port.clone();
+        let (sender, receiver) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("hackrf-mode-action".to_owned())
+            .spawn(move || {
+                let result = match action {
+                    HackrfModeAction::SwitchToHackRf => port_name
+                        .map_or_else(
+                            || Err("PortaPack Mayhem console is no longer available".to_owned()),
+                            |port_name| {
+                                crate::gps_sim::portapack::switch_to_hackrf_mode(&port_name)
+                            },
+                        )
+                        .map(|()| HackrfOperatingMode::HackRf),
+                    HackrfModeAction::ResetHackRf => {
+                        crate::gps_sim::portapack::reset_back_to_hackrf_mode()
+                            .map(|()| HackrfOperatingMode::HackRf)
+                    }
+                    HackrfModeAction::SwitchToPortaPack => {
+                        crate::gps_sim::portapack::switch_to_portapack()
+                            .map(|()| HackrfOperatingMode::Mayhem)
+                    }
+                };
+                if sender.send(result).is_ok() {
+                    ctx.request_repaint();
+                } else {
+                    log::debug!("HackRF mode-action result receiver was dropped");
+                }
+            }) {
+            Ok(_) => self.hackrf_check.mode_action_rx = Some(receiver),
+            Err(error) => {
+                self.hackrf_check.mode_action_running = false;
+                self.hackrf_check.mode_action = None;
+                self.hackrf_check.mode_action_target = None;
+                self.hackrf_check.mode_action_error = Some(error.to_string());
+            }
+        }
+    }
+
+    fn can_start_hackrf_mode_action(&self, action: HackrfModeAction) -> bool {
+        match HackrfOperatingMode::detect(&self.hackrf_check) {
+            HackrfOperatingMode::Mayhem => action == HackrfModeAction::SwitchToHackRf,
+            HackrfOperatingMode::HackRf => matches!(
+                action,
+                HackrfModeAction::ResetHackRf | HackrfModeAction::SwitchToPortaPack
+            ),
+            HackrfOperatingMode::Checking
+            | HackrfOperatingMode::NotDetected
+            | HackrfOperatingMode::Unknown => false,
+        }
+    }
+
+    fn start_hackrf_monitor(&mut self, ctx: egui::Context) {
+        let (sender, receiver) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("hackrf-usb-monitor".to_owned())
+            .spawn(move || {
+                use futures_lite::StreamExt as _;
+
+                let mut watch = match nusb::watch_devices() {
+                    Ok(watch) => watch,
+                    Err(error) => {
+                        send_hackrf_monitor_update(
+                            &sender,
+                            &ctx,
+                            HackrfMonitorUpdate {
+                                devices: Err(format!("Could not monitor USB devices: {error}")),
+                                ..scan_hackrf_devices()
+                            },
+                        );
+                        return;
+                    }
+                };
+
+                let initial = scan_hackrf_devices();
+                send_hackrf_monitor_update(&sender, &ctx, initial);
+
+                futures_lite::future::block_on(async {
+                    while let Some(event) = watch.next().await {
+                        let is_hackrf_connection = match &event {
+                            nusb::hotplug::HotplugEvent::Connected(info) => {
+                                info.vendor_id() == 0x1D50
+                                    && matches!(info.product_id(), 0x6089 | 0x6018)
+                            }
+                            nusb::hotplug::HotplugEvent::Disconnected(_) => true,
+                        };
+                        if !is_hackrf_connection {
+                            continue;
+                        }
+
+                        if matches!(&event, nusb::hotplug::HotplugEvent::Connected(_)) {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                        let result = scan_hackrf_devices();
+                        send_hackrf_monitor_update(&sender, &ctx, result);
+                    }
+                });
+            }) {
+            Ok(_) => self.hackrf_check.monitor_rx = Some(receiver),
+            Err(error) => self.hackrf_check.error = Some(error.to_string()),
+        }
+    }
+
     fn runtime(&self) -> &tokio::runtime::Runtime {
         self.rt.as_ref().expect("runtime is available until exit")
     }
@@ -815,6 +1169,7 @@ impl MyApp {
         let current_mode = app.current_mode;
         crate::ui::chrome::navigate(&mut app, current_mode);
         app.update_state.start_check();
+        app.start_hackrf_monitor(cc.egui_ctx.clone());
         app
     }
 
@@ -990,9 +1345,112 @@ impl eframe::App for MyApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPage, Language, MyApp, RinexDownloadEvent, SimTab};
+    use super::{
+        AppPage, HackrfCheckState, HackrfModeAction, HackrfMonitorUpdate, HackrfOperatingMode,
+        Language, MyApp, RinexDownloadEvent, SimTab,
+    };
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn hackrf_operating_mode_classifies_every_device_state() {
+        let mut check = HackrfCheckState::default();
+        assert_eq!(
+            HackrfOperatingMode::detect(&check),
+            HackrfOperatingMode::Unknown
+        );
+
+        let (_sender, receiver) = std::sync::mpsc::channel();
+        check.monitor_rx = Some(receiver);
+        assert_eq!(
+            HackrfOperatingMode::detect(&check),
+            HackrfOperatingMode::Checking
+        );
+
+        check.monitor_rx = None;
+        check.devices = Some(Vec::new());
+        assert_eq!(
+            HackrfOperatingMode::detect(&check),
+            HackrfOperatingMode::NotDetected
+        );
+
+        check.portapack_port = Some("COM9".to_owned());
+        assert_eq!(
+            HackrfOperatingMode::detect(&check),
+            HackrfOperatingMode::Mayhem
+        );
+
+        check.devices = Some(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+            firmware_version: None,
+            error: Some("access denied".to_owned()),
+        }]);
+        assert_eq!(
+            HackrfOperatingMode::detect(&check),
+            HackrfOperatingMode::HackRf
+        );
+
+        check.portapack_port = None;
+        check.devices = None;
+        check.error = Some("USB enumeration failed".to_owned());
+        assert_eq!(
+            HackrfOperatingMode::detect(&check),
+            HackrfOperatingMode::Unknown
+        );
+    }
+
+    #[test]
+    fn hackrf_mode_actions_match_only_the_detected_mode() {
+        let mut app = MyApp::default();
+        assert!(!app.can_start_hackrf_mode_action(HackrfModeAction::SwitchToHackRf));
+        assert!(!app.can_start_hackrf_mode_action(HackrfModeAction::ResetHackRf));
+        assert!(!app.can_start_hackrf_mode_action(HackrfModeAction::SwitchToPortaPack));
+        app.hackrf_check.devices = Some(Vec::new());
+        app.hackrf_check.portapack_port = Some("COM9".to_owned());
+        assert!(app.can_start_hackrf_mode_action(HackrfModeAction::SwitchToHackRf));
+        assert!(!app.can_start_hackrf_mode_action(HackrfModeAction::ResetHackRf));
+
+        app.hackrf_check.devices = Some(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+            firmware_version: Some("v2.4.0".to_owned()),
+            error: None,
+        }]);
+        assert!(app.can_start_hackrf_mode_action(HackrfModeAction::ResetHackRf));
+        assert!(app.can_start_hackrf_mode_action(HackrfModeAction::SwitchToPortaPack));
+        assert!(!app.can_start_hackrf_mode_action(HackrfModeAction::SwitchToHackRf));
+        app.hackrf_check.devices = Some(Vec::new());
+        app.hackrf_check.portapack_port = Some("COM9".to_owned());
+        assert!(!app.can_start_hackrf_mode_action(HackrfModeAction::SwitchToPortaPack));
+    }
+
+    #[test]
+    fn mode_action_waits_for_monitor_to_confirm_the_target_mode() {
+        let mut app = MyApp::default();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        app.hackrf_check.mode_action_rx = Some(receiver);
+        app.hackrf_check.mode_action = Some(HackrfModeAction::SwitchToHackRf);
+        app.hackrf_check.devices = Some(Vec::new());
+        app.hackrf_check.portapack_port = Some("COM9".to_owned());
+        sender
+            .send(Ok(HackrfOperatingMode::HackRf))
+            .expect("send completed mode action");
+
+        app.poll_hackrf_check();
+        assert!(app.hackrf_check.mode_action_sent);
+        assert_eq!(
+            app.hackrf_check.mode_action_target,
+            Some(HackrfOperatingMode::HackRf)
+        );
+
+        app.apply_hackrf_monitor_update(HackrfMonitorUpdate {
+            devices: Ok(vec![crate::gps_sim::hackrf::HackrfDeviceStatus {
+                firmware_version: Some("v2.4.0".to_owned()),
+                error: None,
+            }]),
+            portapack_port: Ok(None),
+            portapack_version: None,
+        });
+        assert!(!app.hackrf_check.mode_action_sent);
+        assert_eq!(app.hackrf_check.mode_action, None);
+    }
 
     #[test]
     fn shutdown_stops_simulations_and_does_not_wait_for_blocking_runtime_tasks()

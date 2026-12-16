@@ -255,7 +255,7 @@ fn show_dynamic_controls(app: &mut MyApp, ui: &mut egui::Ui) {
         };
 
         let paused = app.sim_pause_flag.load(Ordering::Relaxed);
-        super::show_status(ui, &state, crate::app::SimTab::Dynamic, paused);
+        super::show_status(app, ui, &state, crate::app::SimTab::Dynamic, paused);
 
         let progress = if state.total_steps > 0 {
             state.current_step as f32 / state.total_steps as f32

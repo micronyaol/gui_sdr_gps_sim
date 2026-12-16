@@ -164,6 +164,15 @@ pub enum HackrfError {
     Fmt(#[from] std::fmt::Error),
 }
 
+/// Non-transmitting result for one detected `HackRF` device.
+#[derive(Clone, Debug)]
+pub struct HackrfDeviceStatus {
+    /// Firmware version read over USB when the device is accessible.
+    pub firmware_version: Option<String>,
+    /// Original error when USB access or the firmware query failed.
+    pub error: Option<String>,
+}
+
 // ── HackRF device ─────────────────────────────────────────────────────────────
 
 use constants::{
@@ -212,15 +221,7 @@ impl HackRF {
     pub fn new_auto() -> Result<Self, HackrfError> {
         let devices = Self::list_devices()?;
         let deviceinfo = devices.first().ok_or(HackrfError::InvalidDevice)?;
-        let device_version = deviceinfo.device_version();
-        let device = deviceinfo.open().wait()?;
-        let interface = device.claim_interface(0).wait()?;
-        Ok(Self {
-            mode: DeviceMode::Off,
-            device,
-            device_version,
-            interface,
-        })
+        Self::open_device(deviceinfo)
     }
 
     /// Open a specific `HackRF` One by serial number.
@@ -237,15 +238,7 @@ impl HackRF {
                     .is_some_and(|sn| sn.eq_ignore_ascii_case(serial_number.as_ref()))
             })
             .ok_or_else(|| HackrfError::InvalidSerialNumber(serial_number.as_ref().to_owned()))?;
-        let device_version = deviceinfo.device_version();
-        let device = deviceinfo.open().wait()?;
-        let interface = device.claim_interface(0).wait()?;
-        Ok(Self {
-            mode: DeviceMode::Off,
-            device,
-            device_version,
-            interface,
-        })
+        Self::open_device(deviceinfo)
     }
 
     /// List all connected `HackRF` One devices.
@@ -257,6 +250,52 @@ impl HackRF {
             .wait()?
             .filter(|d| d.vendor_id() == HACKRF_USB_VID && d.product_id() == HACKRF_ONE_USB_PID)
             .collect())
+    }
+
+    /// Check every detected `HackRF` without changing its operating mode.
+    ///
+    /// # Errors
+    /// Returns [`HackrfError::Usb`] if USB enumeration fails. Per-device open
+    /// and firmware-query failures are returned in that device's status.
+    pub fn check_devices() -> Result<Vec<HackrfDeviceStatus>, HackrfError> {
+        Self::list_devices().map(|devices| {
+            devices
+                .iter()
+                .map(|info| {
+                    let mut status = HackrfDeviceStatus {
+                        firmware_version: None,
+                        error: None,
+                    };
+                    match Self::open_device(info) {
+                        Ok(device) => match device.version() {
+                            Ok(version) => {
+                                let version = version.trim_matches('\0').trim().to_owned();
+                                if version.is_empty() {
+                                    status.error = Some("Firmware version was empty".to_owned());
+                                } else {
+                                    status.firmware_version = Some(version);
+                                }
+                            }
+                            Err(error) => status.error = Some(error.to_string()),
+                        },
+                        Err(error) => status.error = Some(error.to_string()),
+                    }
+                    status
+                })
+                .collect()
+        })
+    }
+
+    fn open_device(deviceinfo: &DeviceInfo) -> Result<Self, HackrfError> {
+        let device_version = deviceinfo.device_version();
+        let device = deviceinfo.open().wait()?;
+        let interface = device.claim_interface(0).wait()?;
+        Ok(Self {
+            mode: DeviceMode::Off,
+            device,
+            device_version,
+            interface,
+        })
     }
 
     /// Maximum transfer unit for USB bulk transfers (262 144 bytes).
@@ -738,6 +777,19 @@ mod tests {
     fn list_device() {
         let devices = HackRF::list_devices().unwrap();
         println!("Found {} devices", devices.len());
+    }
+
+    #[test]
+    #[ignore = "Requires HackRF hardware"]
+    #[expect(clippy::unwrap_used, reason = "test code; hardware required")]
+    fn device_check_reads_firmware_without_transmitting() {
+        let devices = HackRF::check_devices().unwrap();
+        assert!(
+            devices
+                .iter()
+                .any(|device| device.firmware_version.is_some()),
+            "no accessible HackRF firmware found: {devices:?}"
+        );
     }
 
     #[test]

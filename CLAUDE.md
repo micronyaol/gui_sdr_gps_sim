@@ -223,9 +223,11 @@ These tests anchor their expectations to `grx` and the pseudorange — **never t
 **UI rendering pattern:**
 
 `eframe::App::ui` delegates immediately to `ui::update`, which renders:
+- Keep all UI text at the standard widget text size; do not use smaller text variants such as `.small()`.
 - Static labels are non-selectable globally; editable text fields retain normal selection.
 - The sidebar info button opens a localized About window with the app icon, Cargo version and links to GitHub, the license, release notes and issue tracker; its open state is transient.
 - Pass the selected interface language to the update installer. Localize error context and labels while preserving raw technical diagnostics for troubleshooting.
+- First-run simulation output is HackRF. Starting RF requires an explicit confirmation; the status bar distinguishes a connected idle device from active RF output. A background `nusb` hotplug watcher updates the HackRF Settings status on USB connect/disconnect and reads firmware without transmitting; Mayhem serial-console access is serialized between monitor reads and mode-switch commands, and firmware-info reads retry transient failures after USB re-enumeration. HackRF Settings detects Mayhem-console and HackRF USB modes and offers explicit mode-specific actions: send the Mayhem `hackrf` console command to enter HackRF mode, or choose separate HackRF USB reset and Switch to PortaPack actions. Reset HackRF switches back to HackRF mode if a PortaPack USB reset boots into Mayhem; Switch to PortaPack requires Mayhem mode to reappear. These actions never start transmission; the physical Reset button remains a fallback.
 - `SidePanel` (left) — logo (click → Home) + four `nav_image_active_with_tooltip` buttons that set `app.current_mode`
 - `CentralPanel` — wraps all page content in a `ScrollArea::vertical()` (auto-scrolls when content exceeds window height), then dispatches on `app.current_mode`
 
@@ -243,7 +245,7 @@ Page functions live in one module per page and are `pub(crate)`; the actions str
 - `home_card(ui, title, body)` — full-width info card used on the Home page
 - `sortable_header_text(ui, label, col_idx, sort_col, sort_asc)` — clickable text header with ▲/▼ arrows for tables
 - Use `status_message(ui, text, color)` for status-bar messages so status and error labels share the same text style; use white for normal status and red for errors.
-- While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
+- While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data. HackRF output distinguishes connected-idle from active RF output.
 - Skip status-bar columns when the available width cannot fit the column spacing; a startup frame can report zero width.
 
 **map_plugin.rs plugins:**
