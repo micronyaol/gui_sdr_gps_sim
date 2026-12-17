@@ -168,7 +168,7 @@ fn rinex_advisory(app: &MyApp, lang: Language, sim_running: bool) -> Option<Noti
             Severity::Info,
             lang.text(
                 "RINEX downloaded; server has no newer data yet",
-                "RINEX загружен; на сервере пока нет более новых данных",
+                "Файл RINEX загружен. Более свежих данных пока нет",
             )
             .to_owned(),
         )
@@ -277,7 +277,7 @@ pub(crate) fn collect_notices(app: &MyApp, lang: Language, sim_running: bool) ->
                 Severity::Warning,
                 lang.text(
                     "Offline map is over 6 months old",
-                    "Офлайн-карта старше 6 месяцев",
+                    "Офлайн-карта не обновлялась более 6 месяцев",
                 )
                 .to_owned(),
             )
@@ -356,8 +356,8 @@ fn app_update_notice(
             let text = match (lang, fraction.is_some()) {
                 (Language::English, true) => format!("Downloading {tag}:"),
                 (Language::English, false) => format!("Downloading {tag}…"),
-                (_, true) => format!("Загрузка {tag}:"),
-                (_, false) => format!("Загрузка {tag}…"),
+                (_, true) => format!("Загрузка обновления {tag}:"),
+                (_, false) => format!("Загрузка обновления {tag}…"),
             };
             Some(
                 Notice::new(
@@ -494,7 +494,7 @@ pub(crate) fn show_more_button(
     notices: &[Notice],
     actions: &mut Vec<NoticeAction>,
 ) {
-    let label = tr_format!(ui, "+{} more", "ещё {}", hidden);
+    let label = tr_format!(ui, "+{} more", "Ещё {}", hidden);
     let response = ui.button(label);
     egui::Popup::menu(&response)
         .align(egui::RectAlign::TOP_END)
@@ -762,6 +762,6 @@ mod tests {
 
         let text = format!("{:?}", output.shapes);
         assert!(text.contains("Данные RINEX"));
-        assert!(text.contains("v9.9.9"));
+        assert!(text.contains("Загрузка обновления v9.9.9:"));
     }
 }

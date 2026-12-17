@@ -10,6 +10,14 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+### Added
+
+- Add a "GitHub mirror" RINEX source fed by an hourly GitHub Action that publishes the latest RINEX 2 and RINEX 3 files to the `rinex-data` branch.
+
+### Fixed
+
+- Translate IQ and PortaPack C8 save-dialog filters into Russian and clarify Russian status messages and RINEX download controls.
+
 ## [1.4.8+92] — 2026-12-17
 
 ### Added

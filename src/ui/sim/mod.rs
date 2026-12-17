@@ -497,7 +497,7 @@ pub(crate) fn show_output_summary(ui: &mut egui::Ui, app: &MyApp) {
     let summary = tr_format!(
         ui,
         "{summary} · {:.2} MS/s · {:.2} MB output",
-        "{summary} · {:.2} Мвыб/с · {:.2} МБ на выходе",
+        "{summary} · {:.2} млн отсч./с · {:.2} МБ на выходе",
         app.effective_sample_rate() as f64 / 1_000_000.0,
         bytes_sent as f64 / 1_000_000.0,
     );
@@ -527,13 +527,17 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
     match &app.sim_output_type {
         SimOutputType::HackRf => {
             let state = if is_rf_output_active(app) {
-                tr(ui, "RF output active", "Передача RF активна")
+                tr(ui, "RF output active", "Идёт передача радиосигнала")
             } else if let Some(devices) = &app.hackrf_check.devices {
                 if devices
                     .iter()
                     .any(|device| device.firmware_version.is_some())
                 {
-                    tr(ui, "HackRF connected — idle", "HackRF подключён — ожидание")
+                    tr(
+                        ui,
+                        "HackRF connected — idle",
+                        "HackRF подключён, передачи нет",
+                    )
                 } else if devices.is_empty() {
                     tr(ui, "HackRF not detected", "HackRF не обнаружен")
                 } else {
@@ -561,7 +565,7 @@ fn output_description(ui: &egui::Ui, app: &MyApp) -> (String, String) {
                 tr_format!(
                     ui,
                     "{state} · {:.2} MHz · TX {} dB · amp {amp}",
-                    "{state} · {:.2} МГц · TX {} дБ · усилитель {amp}",
+                    "{state} · {:.2} МГц · усиление TX: {} дБ · ВЧ-усилитель {amp}",
                     app.sim_center_freq as f64 / 1_000_000.0,
                     app.sim_txvga_gain,
                 ),
@@ -802,25 +806,33 @@ mod tests {
             firmware_version: Some("2024.02.1".to_owned()),
             error: None,
         }]);
-        set_language(&context, Language::English);
-
-        for (status, expected) in [
-            (crate::simulator::SimStatus::Idle, "HackRF connected — idle"),
-            (crate::simulator::SimStatus::Running, "RF output active"),
+        for (status, english, russian) in [
+            (
+                crate::simulator::SimStatus::Idle,
+                "HackRF connected — idle",
+                "HackRF подключён, передачи нет",
+            ),
+            (
+                crate::simulator::SimStatus::Running,
+                "RF output active",
+                "Идёт передача радиосигнала",
+            ),
         ] {
-            if let Ok(mut state) = app.sim_state.lock() {
-                state.status = status;
-            }
-            let output =
-                crate::ui::fonts::run_test_ui(&context, egui::RawInput::default(), |root_ui| {
-                    egui::CentralPanel::default().show(root_ui, |ui| {
-                        show_output_summary(ui, &app);
+            app.sim_state.lock().expect("lock simulation state").status = status;
+            for (language, expected) in [(Language::English, english), (Language::Russian, russian)]
+            {
+                set_language(&context, language);
+                let output =
+                    crate::ui::fonts::run_test_ui(&context, egui::RawInput::default(), |root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| {
+                            show_output_summary(ui, &app);
+                        });
                     });
-                });
-            assert!(output.shapes.iter().any(|shape| {
-                matches!(&shape.shape, egui::Shape::Text(text)
-                    if text.galley.text().starts_with(expected))
-            }));
+                assert!(output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(text)
+                        if text.galley.text().starts_with(expected))
+                }));
+            }
         }
     }
 }

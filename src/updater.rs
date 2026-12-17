@@ -810,8 +810,14 @@ fn replace_executable(staged: &Path, target: &Path) -> Result<(), String> {
             }
             return Err(format!("Could not install replacement executable: {error}"));
         }
-        fs::remove_file(backup)
-            .map_err(|error| format!("Could not remove the previous executable: {error}"))?;
+        // The update is already installed; a backup still locked by AV or the exiting
+        // process must not fail it, so retry briefly and then leave it behind.
+        for _ in 0..20 {
+            if fs::remove_file(&backup).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
     }
     #[cfg(not(windows))]
     fs::rename(&replacement, target)

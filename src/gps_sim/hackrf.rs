@@ -650,7 +650,7 @@ fn freq_params(hz: u64) -> [u8; 8] {
 }
 
 /// Select the largest MAX2837 bandwidth ≤ `bandwidth_hz`.
-fn compute_baseband_filter_bw(bandwidth_hz: u32) -> u32 {
+pub fn compute_baseband_filter_bw(bandwidth_hz: u32) -> u32 {
     let mut p = 0u32;
     let mut ix = 0usize;
     for (i, &v) in MAX2837.iter().enumerate() {
