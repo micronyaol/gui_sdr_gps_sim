@@ -10,6 +10,10 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Translate IQ and PortaPack C8 save-dialog filters into Russian and clarify Russian status messages and RINEX download controls.
+
 ## [1.4.8+92] — 2026-12-17
 
 ### Added

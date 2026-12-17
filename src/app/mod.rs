@@ -727,7 +727,7 @@ impl Default for MyApp {
             sim_last_mode: SimTab::Dynamic,
             sim_rinex_path: crate::rinex::today_multi_gnss_path(),
             sim_rinex_stale: None,
-            sim_rinex_auto_update: false,
+            sim_rinex_auto_update: true,
             sim_rinex_last_check: None,
             sim_rinex_last_download: None,
             sim_rinex_sources_open: false,
@@ -1598,8 +1598,10 @@ mod tests {
     fn rinex_auto_update_is_opt_in_defers_while_busy_and_backs_off_after_failure()
     -> Result<(), Box<dyn std::error::Error>> {
         let now = Instant::now();
+        assert!(MyApp::default().sim_rinex_auto_update);
         let mut app = MyApp {
             sim_rinex_path: None,
+            sim_rinex_auto_update: false,
             sim_rinex_multi_sources: Vec::new(), // Exercise the worker without network requests.
             ..MyApp::default()
         };

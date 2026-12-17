@@ -161,8 +161,8 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                                 .file_name()
                                 .map_or_else(String::new, |name| name.to_string_lossy().into());
                             app.sim_iq_dialog = Some(crate::simulator::save_file_dialog(
-                                tr(ui, "Select IQ output file", "Выберите файл вывода IQ"),
-                                &[("IQ files", &["iq"])],
+                                tr(ui, "Select IQ output file", "Куда сохранить файл IQ"),
+                                &[(tr(ui, "IQ files", "Файлы IQ"), &["iq"])],
                                 start_dir,
                                 file_name,
                             ));
@@ -188,17 +188,19 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                             let file_name = path
                                 .file_name()
                                 .map_or_else(String::new, |name| name.to_string_lossy().into());
-                            app.sim_portapack_c8_dialog =
-                                Some(crate::simulator::save_file_dialog(
-                                    tr(
-                                        ui,
-                                        "Select PortaPack C8 output file",
-                                        "Выберите файл вывода C8",
-                                    ),
-                                    &[("PortaPack C8 files", &["c8"])],
-                                    start_dir,
-                                    file_name,
-                                ));
+                            app.sim_portapack_c8_dialog = Some(crate::simulator::save_file_dialog(
+                                tr(
+                                    ui,
+                                    "Select PortaPack C8 output file",
+                                    "Куда сохранить файл C8 для PortaPack",
+                                ),
+                                &[(
+                                    tr(ui, "PortaPack C8 files", "Файлы C8 для PortaPack"),
+                                    &["c8"],
+                                )],
+                                start_dir,
+                                file_name,
+                            ));
                         }
                     });
                     show_sample_rate_controls(app, ui);
@@ -289,19 +291,35 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut app.sim_baseband_filter_enable, tr(ui, "Baseband filter:", "Фильтр основной полосы:"))
+                    ui.label(tr(ui, "Baseband filter:", "Фильтр основной полосы:"))
                         .on_hover_text(tr(ui,
-                            "Override the baseband filter bandwidth. \
-                             When unchecked, set_sample_rate_auto sets this automatically.",
-                            "Задать полосу пропускания фильтра вручную. Если флажок снят, она выбирается автоматически.",
+                            "HackRF baseband filter bandwidth. Auto uses twice the sample rate, rounded to a supported filter width.",
+                            "Полоса baseband-фильтра HackRF. Автовыбор: удвоенная частота дискретизации, округлённая до поддерживаемой ширины фильтра.",
                         ));
-                    ui.add_enabled(
-                        app.sim_baseband_filter_enable,
-                        egui::DragValue::new(&mut app.sim_baseband_filter)
-                            .range(1_750_000_u32..=28_000_000_u32)
-                            .speed(250_000.0)
-                            .suffix(tr(ui, " Hz", " Гц")),
-                    );
+                    let mut auto = !app.sim_baseband_filter_enable;
+                    if ui
+                        .checkbox(&mut auto, tr(ui, "Auto", "Авто"))
+                        .on_hover_text(tr(ui,
+                            "Choose the filter bandwidth from the sample rate.",
+                            "Выбирать полосу фильтра по частоте дискретизации.",
+                        ))
+                        .changed()
+                    {
+                        app.sim_baseband_filter_enable = !auto;
+                    }
+                    if auto {
+                        let bw = crate::gps_sim::hackrf::compute_baseband_filter_bw(
+                            (app.effective_sample_rate() as f64 * 2.0) as u32,
+                        );
+                        ui.label(tr_format!(ui, "{:.2} MHz", "{:.2} МГц", bw as f64 / 1e6));
+                    } else {
+                        ui.add(
+                            egui::DragValue::new(&mut app.sim_baseband_filter)
+                                .range(1_750_000_u32..=28_000_000_u32)
+                                .speed(250_000.0)
+                                .suffix(tr(ui, " Hz", " Гц")),
+                        );
+                    }
                 });
                 ui.checkbox(&mut app.sim_amp_enable, tr(ui, "Enable RF Amplifier", "Включить ВЧ-усилитель"))
                     .on_hover_text(tr(ui,
@@ -972,11 +990,11 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
     }
     ui.horizontal(|ui| {
         ui.add_enabled_ui(!busy, |ui| {
-            ui.label(tr(ui, "Source format:", "Формат источника:"));
+            ui.label(tr(ui, "Source format:", "Формат данных:"));
             ui.selectable_value(
                 &mut app.sim_rinex_format,
                 crate::rinex::RinexFormat::Gps,
-                "RINEX 2 GPS",
+                tr(ui, "RINEX 2 GPS", "RINEX 2 (GPS)"),
             )
             .on_hover_text(tr(
                 ui,
@@ -997,16 +1015,16 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 crate::rinex::RinexFormat::Gps => tr(
                     ui,
                     "Query all configured GPS sources and download from the first to reply.",
-                    "Одновременно опросить все источники GPS и скачать с первого ответившего.",
+                    "Запросить данные одновременно у всех настроенных источников GPS и скачать файл с первого сервера, на котором он доступен.",
                 ),
                 crate::rinex::RinexFormat::MultiGnss => tr(
                     ui,
                     "Query all configured multi-GNSS sources and download from the first to reply.",
-                    "Одновременно опросить все источники нескольких ГНСС и скачать с первого ответившего.",
+                    "Запросить данные нескольких ГНСС одновременно у всех настроенных источников и скачать файл с первого сервера, на котором он доступен.",
                 ),
             };
             if ui
-                .button(tr(ui, "Download latest file", "Скачать последний файл"))
+                .button(tr(ui, "Download latest file", "Скачать свежие данные"))
                 .on_hover_text(source)
                 .clicked()
             {
@@ -1017,7 +1035,7 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 .on_hover_text(tr(
                     ui,
                     "View the servers used for RINEX downloads.",
-                    "Просмотр серверов загрузки RINEX.",
+                    "Показать серверы, с которых загружаются данные RINEX.",
                 ))
                 .clicked()
             {
@@ -1072,7 +1090,7 @@ fn show_rinex_sources(app: &mut MyApp, ui: &egui::Ui) {
             egui::Label::new(tr(
                 ui,
                 "All servers below are queried at the same time for each date, starting with today (UTC). The first server to reply with the file is used.",
-                "Все серверы ниже опрашиваются одновременно для каждой даты, начиная с текущей даты UTC. Используется первый сервер, ответивший файлом.",
+                "Поиск начинается с сегодняшней даты по UTC. Для каждой даты приложение одновременно обращается ко всем серверам в списке и скачивает файл с первого сервера, на котором он доступен.",
             ))
             .wrap(),
         );
