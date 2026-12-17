@@ -10,12 +10,21 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+## [1.5.5+95] — 2026-12-18
+
 ### Added
 
 - Add a "GitHub mirror" RINEX source fed by an hourly GitHub Action that publishes the latest RINEX 2 and RINEX 3 files to the `rinex-data` branch.
+- Add an automatic baseband filter option.
+
+### Changed
+
+- Enable RINEX automatic updates by default.
+- Remove the PortaPack C8 output hint text.
 
 ### Fixed
 
+- Avoid failing app updates when the existing executable backup is locked.
 - Translate IQ and PortaPack C8 save-dialog filters into Russian and clarify Russian status messages and RINEX download controls.
 
 ## [1.4.8+92] — 2026-12-17
