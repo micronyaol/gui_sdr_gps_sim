@@ -1,0 +1,77 @@
+name: RINEX mirror
+
+# Publishes the latest broadcast navigation files to the `rinex-data` branch,
+# which the app reads as the "GitHub mirror" source.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rinex-mirror
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out data branch
+        uses: actions/checkout@v4
+        with:
+          ref: rinex-data
+        continue-on-error: true
+        id: data
+
+      - name: Create data branch
+        if: steps.data.outcome == 'failure'
+        run: |
+          git init -b rinex-data .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+
+      - name: Download RINEX 2 and RINEX 3
+        run: |
+          set -u
+          mkdir -p rinex2 rinex3
+          for back in 0 1; do
+            d=$(date -u -d "-$back day" +%Y-%j)
+            year=${d%-*}; doy=${d#*-}; yy=${year:2}
+            # RINEX 3: BKG real-time merged files, final IGS merge preferred.
+            for prefix in BRDC00IGS_R BRDC00WRD_S BRDC00WRD_R; do
+              name="${prefix}_${year}${doy}0000_01D_MN.rnx"
+              url="https://igs.bkg.bund.de/root_ftp/IGS/BRDC/${year}/${doy}/${name}.gz"
+              if curl -fsSL --retry 3 -o "rinex3/${name}.gz.tmp" "$url" \
+                && gzip -t "rinex3/${name}.gz.tmp"; then
+                mv "rinex3/${name}.gz.tmp" "rinex3/${name}.gz"
+                break
+              fi
+              rm -f "rinex3/${name}.gz.tmp"
+            done
+            # RINEX 2: UCSD SOPAC merged GPS file (Unix compress, kept as .Z).
+            name="auto${doy}0.${yy}n"
+            url="https://garner.ucsd.edu/pub/rinex/${year}/${doy}/${name}.Z"
+            if curl -fsSL --retry 3 -o "rinex2/${name}.Z.tmp" "$url" \
+              && head -c 2 "rinex2/${name}.Z.tmp" | xxd -p | grep -q '^1f9d'; then
+              mv "rinex2/${name}.Z.tmp" "rinex2/${name}.Z"
+            fi
+            rm -f "rinex2/${name}.Z.tmp"
+          done
+          # Keep one week of files.
+          for old in $(seq 7 60); do
+            d=$(date -u -d "-$old day" +%Y-%j)
+            year=${d%-*}; doy=${d#*-}; yy=${year:2}
+            rm -f rinex3/*_${year}${doy}0000_* "rinex2/auto${doy}0.${yy}n.Z"
+          done
+
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A rinex2 rinex3
+          if git diff --cached --quiet; then
+            echo "No changes"
+            exit 0
+          fi
+          git commit -m "Update RINEX data"
+          git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:rinex-data

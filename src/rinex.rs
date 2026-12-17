@@ -30,6 +30,8 @@ const IBGE_URL: &str =
 const ESA_SFTP_HOST: &str = "gssc.esa.int";
 const ESA_SFTP_PORT: u16 = 2200;
 const ESA_DAILY_DIR: &str = "gnss/data/daily";
+const GITHUB_MIRROR_URL: &str =
+    "https://raw.githubusercontent.com/micronyaol/gui_sdr_gps_sim/rinex-data";
 
 /// A navigation data source selectable for downloads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -45,6 +47,7 @@ pub enum RinexSource {
     SopacMerged,
     BkgGpsStations,
     EsaGssc,
+    GithubMirror,
 }
 
 impl RinexSource {
@@ -59,6 +62,7 @@ impl RinexSource {
             Self::SopacMerged => "UCSD SOPAC — IGS merged",
             Self::BkgGpsStations => "BKG — GPS stations",
             Self::EsaGssc => "ESA GSSC — SFTP",
+            Self::GithubMirror => "GitHub mirror",
         }
     }
 
@@ -71,12 +75,14 @@ impl RinexSource {
             Self::BkgStation | Self::BkgGpsStations => BKG_OBS_URL,
             Self::SopacGps | Self::SopacMerged => SOPAC_URL,
             Self::EsaGssc => "sftp://gssc.esa.int:2200/gnss/data/daily/",
+            Self::GithubMirror => GITHUB_MIRROR_URL,
         }
     }
 }
 
 pub(crate) fn gps_sources() -> Vec<RinexSource> {
     vec![
+        RinexSource::GithubMirror,
         RinexSource::CddisFtps,
         RinexSource::SopacGps,
         RinexSource::BkgGpsStations,
@@ -86,6 +92,7 @@ pub(crate) fn gps_sources() -> Vec<RinexSource> {
 
 pub(crate) fn multi_sources() -> Vec<RinexSource> {
     vec![
+        RinexSource::GithubMirror,
         RinexSource::BkgMerged,
         RinexSource::CddisFtps,
         RinexSource::Ibge,
@@ -634,6 +641,11 @@ fn gps_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, Stri
             let url = format!("{SOPAC_URL}/{year}/{doy:03}/{name}.Z");
             vec![(name, url)]
         }
+        RinexSource::GithubMirror => {
+            let name = format!("auto{doy:03}0.{:02}n", year % 100);
+            let url = format!("{GITHUB_MIRROR_URL}/rinex2/{name}.Z");
+            vec![(name, url)]
+        }
         RinexSource::EsaGssc => {
             let name = filename(doy, year, RinexFormat::Gps);
             let remote = format!("{ESA_DAILY_DIR}/{year}/brdc/{name}.gz");
@@ -835,6 +847,14 @@ fn multi_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, St
                 (name, remote)
             })
             .collect(),
+        RinexSource::GithubMirror => MULTI_GNSS_PREFIXES
+            .iter()
+            .map(|prefix| {
+                let name = multi_gnss_name(prefix, doy, year);
+                let url = format!("{GITHUB_MIRROR_URL}/rinex3/{name}.gz");
+                (name, url)
+            })
+            .collect(),
         RinexSource::CddisFtps
         | RinexSource::CddisHttps
         | RinexSource::SopacGps
@@ -848,6 +868,21 @@ mod tests {
         RinexFormat, RinexSource, decode_rinex_payload, filename, gps_candidates, gps_sources,
         multi_candidates, multi_sources,
     };
+
+    #[test]
+    fn github_mirror_serves_both_formats_by_date() {
+        let gps = gps_candidates(RinexSource::GithubMirror, 351, 2026);
+        assert_eq!(gps.len(), 1);
+        assert!(
+            gps.iter()
+                .all(|(_, url)| url.ends_with("/rinex-data/rinex2/auto3510.26n.Z"))
+        );
+        let multi = multi_candidates(RinexSource::GithubMirror, 351, 2026);
+        assert_eq!(multi.len(), 3);
+        assert!(multi.iter().take(1).all(|(_, url)| {
+            url.ends_with("/rinex-data/rinex3/BRDC00IGS_R_20263510000_01D_MN.rnx.gz")
+        }));
+    }
 
     #[test]
     fn cddis_is_queried_over_ftps_without_the_login_page() {
