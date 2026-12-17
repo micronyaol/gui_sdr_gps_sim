@@ -1001,13 +1001,13 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
             let source = match app.sim_rinex_format {
                 crate::rinex::RinexFormat::Gps => tr(
                     ui,
-                    "Download the latest available GPS file using the configured source order.",
-                    "Скачать последний файл GPS с учётом порядка источников.",
+                    "Query all configured GPS sources and download from the first to reply.",
+                    "Одновременно опросить все источники GPS и скачать с первого ответившего.",
                 ),
                 crate::rinex::RinexFormat::MultiGnss => tr(
                     ui,
-                    "Download the latest available multi-GNSS file using the configured source order.",
-                    "Скачать последний файл нескольких ГНСС с учётом порядка источников.",
+                    "Query all configured multi-GNSS sources and download from the first to reply.",
+                    "Одновременно опросить все источники нескольких ГНСС и скачать с первого ответившего.",
                 ),
             };
             if ui
@@ -1021,8 +1021,8 @@ fn show_rinex_download_controls(app: &mut MyApp, ui: &mut egui::Ui) {
                 .button(tr(ui, "Sources…", "Источники…"))
                 .on_hover_text(tr(
                     ui,
-                    "View and reorder the servers used for RINEX downloads.",
-                    "Просмотр и изменение порядка серверов загрузки RINEX.",
+                    "View the servers used for RINEX downloads.",
+                    "Просмотр серверов загрузки RINEX.",
                 ))
                 .clicked()
             {
@@ -1076,8 +1076,8 @@ fn show_rinex_sources(app: &mut MyApp, ui: &egui::Ui) {
         ui.add(
             egui::Label::new(tr(
                 ui,
-                "Sources are tried top to bottom for each date, starting with today (UTC).",
-                "Источники проверяются сверху вниз для каждой даты, начиная с текущей даты UTC.",
+                "All servers below are queried at the same time for each date, starting with today (UTC). The first server to reply with the file is used.",
+                "Все серверы ниже опрашиваются одновременно для каждой даты, начиная с текущей даты UTC. Используется первый сервер, ответивший файлом.",
             ))
             .wrap(),
         );
@@ -1088,46 +1088,24 @@ fn show_rinex_sources(app: &mut MyApp, ui: &egui::Ui) {
                 egui::Grid::new("rinex_source_table")
                     .striped(true)
                     .show(ui, |ui| {
-                        ui.label("");
                         ui.strong(tr(ui, "Server name", "Имя сервера"));
                         ui.strong("URL");
                         ui.end_row();
-                        show_source_order(ui, "RINEX 2", &mut app.sim_rinex_gps_sources);
-                        show_source_order(ui, "RINEX 3", &mut app.sim_rinex_multi_sources);
+                        show_source_order(ui, "RINEX 2", &app.sim_rinex_gps_sources);
+                        show_source_order(ui, "RINEX 3", &app.sim_rinex_multi_sources);
                     });
             });
     });
 }
 
-fn show_source_order(ui: &mut egui::Ui, title: &str, sources: &mut [crate::rinex::RinexSource]) {
-    let mut swap = None;
-    ui.label("");
+fn show_source_order(ui: &mut egui::Ui, title: &str, sources: &[crate::rinex::RinexSource]) {
     ui.strong(title);
     ui.label("");
     ui.end_row();
-    for (index, source) in sources.iter().copied().enumerate() {
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(index > 0, egui::Button::new("▲"))
-                .on_hover_text(tr(ui, "Move up", "Переместить вверх"))
-                .clicked()
-            {
-                swap = Some((index, index - 1));
-            }
-            if ui
-                .add_enabled(index + 1 < sources.len(), egui::Button::new("▼"))
-                .on_hover_text(tr(ui, "Move down", "Переместить вниз"))
-                .clicked()
-            {
-                swap = Some((index, index + 1));
-            }
-        });
+    for source in sources.iter().copied() {
         ui.label(source.name());
         ui.hyperlink_to(source.base_url(), source.base_url());
         ui.end_row();
-    }
-    if let Some((a, b)) = swap {
-        sources.swap(a, b);
     }
 }
 

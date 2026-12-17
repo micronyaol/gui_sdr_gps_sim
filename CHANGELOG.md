@@ -10,13 +10,27 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+## [1.4.8+92] — 2026-12-17
+
 ### Added
 
 - Status bar notices now share one renderer: each side shows its most urgent notice (errors and in-progress work first), with a "+N more" button at the right edge that opens a flyout listing all notices.
 - App update notices (available, downloading, ready to install, error) appear in the status bar like the RINEX notice. Dismiss hides an available update until a newer version is published; installing is disabled while a simulation runs.
+- RINEX downloads query all configured sources for a day at the same time and download from the first server that has the file. Within a source, the preferred file is still tried first.
+- RINEX 3 downloads add UCSD SOPAC (`garner.ucsd.edu`) as a source for the IGS merged multi-GNSS file. Saved settings pick it up automatically.
+- RINEX downloads add ESA GSSC (`gssc.esa.int`, SFTP port 2200, anonymous login) as a source for both RINEX 2 and RINEX 3 files. Saved settings pick it up automatically.
+
+### Changed
+
+- RINEX 3 downloads from CDDIS use anonymous FTPS (`/pub/gnss/data/daily/`) instead of HTTPS, which returned the Earthdata login page. The retired CDDIS HTTPS source is removed from saved settings.
+
+- The RINEX "Sources…" window no longer offers source ordering. Source order does not affect which server wins; the first server to reply does.
+- Console output (dev builds) shows app info and RINEX download details by default; set `RUST_LOG` to override.
 
 ### Fixed
 
+- RINEX downloads no longer fail when the first server to reply sends a file that is not valid RINEX. HTML pages, such as the Earthdata login page that CDDIS redirects to, no longer win the race, and the remaining servers for that day are tried.
+- RINEX downloads no longer stall at 100% when a slower CDDIS FTPS query is still running after another server wins the race.
 - RINEX auto-update no longer requests the same file again every 15 minutes after a successful download that is still stale; it waits 60 minutes, and the 15-minute retry applies only after a failed download. While waiting, the status bar says the server has no newer data yet instead of offering the same update.
 - App update check errors are shown in the status bar again.
 - Status-bar messages are one line each and the bar never grows taller: long errors are truncated with the full text in a tooltip, and the window lists every notice. Warning text is readable in the light theme.

@@ -187,7 +187,7 @@ impl MyApp {
                 // COM apartment.
                 std::thread::spawn(move || {
                     let progress_tx = tx.clone();
-                    let mut report_progress = move |downloaded, total| {
+                    let report_progress = move |downloaded, total| {
                         if progress_tx
                             .send(crate::app::RinexDownloadEvent::Progress { downloaded, total })
                             .is_err()
@@ -199,7 +199,7 @@ impl MyApp {
                         doy,
                         year,
                         &sources,
-                        &mut report_progress,
+                        std::sync::Arc::new(report_progress),
                     );
                     if tx
                         .send(crate::app::RinexDownloadEvent::Finished {
@@ -216,7 +216,7 @@ impl MyApp {
                 let sources = self.sim_rinex_multi_sources.clone();
                 self.runtime().spawn(async move {
                     let progress_tx = tx.clone();
-                    let mut report_progress = move |downloaded, total| {
+                    let report_progress = move |downloaded, total| {
                         if progress_tx
                             .send(crate::app::RinexDownloadEvent::Progress { downloaded, total })
                             .is_err()
@@ -228,7 +228,7 @@ impl MyApp {
                         doy,
                         year,
                         &sources,
-                        &mut report_progress,
+                        std::sync::Arc::new(report_progress),
                     )
                     .await;
                     if tx

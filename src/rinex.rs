@@ -5,55 +5,72 @@
 //!
 //! * [`RinexFormat::Gps`] (RINEX 2): CDDIS, UCSD/SOPAC, or BKG station files.
 //! * [`RinexFormat::MultiGnss`] (RINEX 3): BKG, CDDIS, IBGE, or a BKG station.
-//!   Sources are tried in the configured order for each day.
+//!
+//! For each day, every configured source is queried concurrently. The first
+//! server that has the file wins and the file is downloaded from it.
 //!
 //! Compressed payloads are decompressed and written to the
 //! `rinex` directory under the application data root (see
 //! [`crate::paths::data_root`]).
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
+
+/// Progress callback `(downloaded, total)`, shared with the concurrent query tasks.
+pub(crate) type ProgressFn = Arc<dyn Fn(u64, u64) + Send + Sync>;
 
 const CDDIS_HOST: &str = "gdc.cddis.eosdis.nasa.gov";
+const CDDIS_GPS_FTP_DIR: &str = "/pub/gps/data/daily";
+const CDDIS_GNSS_FTP_DIR: &str = "/pub/gnss/data/daily";
 const CDDIS_HTTPS_URL: &str = "https://cddis.nasa.gov/archive/gnss/data/daily";
 const BKG_BRDC_URL: &str = "https://igs.bkg.bund.de/root_ftp/IGS/BRDC";
 const BKG_OBS_URL: &str = "https://igs.bkg.bund.de/root_ftp/IGS/obs";
 const SOPAC_URL: &str = "https://garner.ucsd.edu/pub/rinex";
 const IBGE_URL: &str =
     "https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3";
+const ESA_SFTP_HOST: &str = "gssc.esa.int";
+const ESA_SFTP_PORT: u16 = 2200;
+const ESA_DAILY_DIR: &str = "gnss/data/daily";
 
-/// A navigation data source, in user-selected priority order.
+/// A navigation data source selectable for downloads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RinexSource {
     CddisFtps,
+    /// Retired: CDDIS HTTPS answers with the Earthdata login page. Kept so
+    /// saved settings still deserialize; it is no longer queried.
     CddisHttps,
     BkgMerged,
     Ibge,
     BkgStation,
     SopacGps,
+    SopacMerged,
     BkgGpsStations,
+    EsaGssc,
 }
 
 impl RinexSource {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::CddisFtps => "CDDIS (NASA) — FTPS",
-            Self::CddisHttps => "CDDIS (NASA) — HTTPS",
+            Self::CddisHttps => "CDDIS (NASA) — HTTPS (retired)",
             Self::BkgMerged => "BKG — merged",
             Self::Ibge => "IBGE — merged",
             Self::BkgStation => "BKG — ABPO station",
             Self::SopacGps => "UCSD SOPAC — merged",
+            Self::SopacMerged => "UCSD SOPAC — IGS merged",
             Self::BkgGpsStations => "BKG — GPS stations",
+            Self::EsaGssc => "ESA GSSC — SFTP",
         }
     }
 
     pub(crate) const fn base_url(self) -> &'static str {
         match self {
-            Self::CddisFtps => "ftps://gdc.cddis.eosdis.nasa.gov/pub/gps/data/daily/",
+            Self::CddisFtps => "ftps://gdc.cddis.eosdis.nasa.gov/pub/",
             Self::CddisHttps => CDDIS_HTTPS_URL,
             Self::BkgMerged => BKG_BRDC_URL,
             Self::Ibge => IBGE_URL,
             Self::BkgStation | Self::BkgGpsStations => BKG_OBS_URL,
-            Self::SopacGps => SOPAC_URL,
+            Self::SopacGps | Self::SopacMerged => SOPAC_URL,
+            Self::EsaGssc => "sftp://gssc.esa.int:2200/gnss/data/daily/",
         }
     }
 }
@@ -61,18 +78,20 @@ impl RinexSource {
 pub(crate) fn gps_sources() -> Vec<RinexSource> {
     vec![
         RinexSource::CddisFtps,
-        RinexSource::CddisHttps,
         RinexSource::SopacGps,
         RinexSource::BkgGpsStations,
+        RinexSource::EsaGssc,
     ]
 }
 
 pub(crate) fn multi_sources() -> Vec<RinexSource> {
     vec![
         RinexSource::BkgMerged,
-        RinexSource::CddisHttps,
+        RinexSource::CddisFtps,
         RinexSource::Ibge,
+        RinexSource::SopacMerged,
         RinexSource::BkgStation,
+        RinexSource::EsaGssc,
     ]
 }
 
@@ -156,14 +175,14 @@ fn http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("HTTP client: {e}"))
 }
 
-/// GETs a `.gz` payload. Returns `Ok(None)` on 404 so callers can try the next URL.
-async fn fetch_gz(
+/// Requests `url` and returns the response if the server has the file.
+///
+/// Only the headers are read here; the body is read by [`read_body`] once this
+/// server has won the race. Returns `Ok(None)` on 404.
+async fn probe_http(
     client: &reqwest::Client,
     url: &str,
-    progress: &mut impl FnMut(u64, u64),
-) -> Result<Option<Vec<u8>>, String> {
-    progress(0, 0);
-    log::info!("Downloading RINEX from {url}");
+) -> Result<Option<reqwest::Response>, String> {
     let response = client
         .get(url)
         .send()
@@ -172,9 +191,31 @@ async fn fetch_gz(
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
-    let mut response = response
+    let response = response
         .error_for_status()
         .map_err(|e| format!("HTTP download '{url}': {e}"))?;
+    // Some mirrors answer a missing file with HTTP 200 and an HTML page. Such a
+    // response must not win the race, or the whole day is wasted.
+    let is_html = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("text/html"));
+    if is_html {
+        log::warn!("HTTP '{url}' returned an HTML page instead of a RINEX file");
+        return Ok(None);
+    }
+    Ok(Some(response))
+}
+
+/// Reads the full body of a response that [`probe_http`] accepted.
+async fn read_body(
+    mut response: reqwest::Response,
+    url: &str,
+    progress: &ProgressFn,
+) -> Result<Vec<u8>, String> {
+    log::info!("Downloading RINEX from {url}");
+    progress(0, 0);
     let total = response.content_length();
     let mut downloaded = 0_u64;
     if let Some(total) = total.filter(|total| *total > 0) {
@@ -192,7 +233,335 @@ async fn fetch_gz(
             progress(downloaded.min(total), total);
         }
     }
-    Ok(Some(body))
+    Ok(body)
+}
+
+/// A server that has the day's file. Its body is read only if it wins the race.
+enum Found {
+    Http {
+        name: String,
+        url: String,
+        response: reqwest::Response,
+    },
+    Ftp {
+        name: String,
+        file: FtpFile,
+    },
+    Sftp {
+        name: String,
+        file: SftpFile,
+    },
+}
+
+impl Found {
+    fn name(&self) -> &str {
+        match self {
+            Self::Http { name, .. } | Self::Ftp { name, .. } | Self::Sftp { name, .. } => name,
+        }
+    }
+
+    async fn read(self, progress: ProgressFn) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Http { url, response, .. } => read_body(response, &url, &progress).await,
+            Self::Ftp { file, .. } => {
+                tokio::task::spawn_blocking(move || ftp_retr_gps(file, &progress))
+                    .await
+                    .map_err(|e| format!("FTP download task: {e}"))?
+            }
+            Self::Sftp { file, .. } => file.read(&progress).await,
+        }
+    }
+}
+
+/// Asks one server whether it has the file for `doy`/`year`.
+///
+/// Candidate names are tried in order, so a server's own preference is kept
+/// (for example, the final IGS merge before the real-time `BRDC00WRD_*` files).
+async fn query_source(
+    client: &reqwest::Client,
+    source: RinexSource,
+    doy: u32,
+    year: u32,
+    format: RinexFormat,
+) -> Option<Found> {
+    if source == RinexSource::CddisFtps {
+        return probe_ftp(doy, year, format).await;
+    }
+    if source == RinexSource::EsaGssc {
+        return probe_sftp(doy, year, format).await;
+    }
+    let candidates = match format {
+        RinexFormat::Gps => gps_candidates(source, doy, year),
+        RinexFormat::MultiGnss => multi_candidates(source, doy, year),
+    };
+    for (name, url) in candidates {
+        match probe_http(client, &url).await {
+            Ok(Some(response)) => {
+                return Some(Found::Http {
+                    name,
+                    url,
+                    response,
+                });
+            }
+            Ok(None) => {}
+            Err(error) => log::warn!("{error}"),
+        }
+    }
+    None
+}
+
+/// Checks CDDIS FTPS for the day's file; the session is kept for the download.
+async fn probe_ftp(doy: u32, year: u32, format: RinexFormat) -> Option<Found> {
+    match tokio::task::spawn_blocking(move || ftp_open(doy, year, format)).await {
+        Ok(Ok(Some((name, file)))) => Some(Found::Ftp { name, file }),
+        Ok(Ok(None)) => None,
+        Ok(Err(error)) => {
+            log::warn!("{error}");
+            None
+        }
+        Err(error) => {
+            log::warn!("FTP query task failed: {error}");
+            None
+        }
+    }
+}
+
+/// Checks ESA GSSC over SFTP for the day's file; the session is kept for the download.
+async fn probe_sftp(doy: u32, year: u32, format: RinexFormat) -> Option<Found> {
+    let candidates = match format {
+        RinexFormat::Gps => gps_candidates(RinexSource::EsaGssc, doy, year),
+        RinexFormat::MultiGnss => multi_candidates(RinexSource::EsaGssc, doy, year),
+    };
+    let (sftp, ssh) = match connect_esa_sftp().await {
+        Ok(connection) => connection,
+        Err(error) => {
+            log::warn!("{error}");
+            return None;
+        }
+    };
+    for (name, remote) in candidates {
+        match sftp.metadata(&remote).await {
+            Ok(attrs) => {
+                let total = attrs.size.filter(|size| *size > 0);
+                return Some(Found::Sftp {
+                    name,
+                    file: SftpFile {
+                        sftp,
+                        _ssh: ssh,
+                        remote,
+                        total,
+                    },
+                });
+            }
+            Err(error) => log::debug!("ESA GSSC '{remote}' not available: {error}"),
+        }
+    }
+    None
+}
+
+/// SSH client handler for ESA GSSC.
+struct EsaHostHandler;
+
+impl russh::client::Handler for EsaHostHandler {
+    type Error = russh::Error;
+
+    // The host key is accepted without pinning; its fingerprint is logged so it can be checked.
+    async fn check_server_key(
+        &mut self,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        use russh::keys::HashAlg;
+        let fingerprint = match server_public_key {
+            russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } => {
+                key.fingerprint(HashAlg::Sha256)
+            }
+            russh::keys::PublicKeyOrCertificate::Certificate(certificate) => {
+                certificate.public_key().fingerprint(HashAlg::Sha256)
+            }
+        };
+        log::info!("ESA GSSC host key {fingerprint}");
+        Ok(true)
+    }
+}
+
+/// An authenticated ESA GSSC SFTP session positioned on one day's file.
+struct SftpFile {
+    sftp: russh_sftp::client::SftpSession,
+    /// Keeps the SSH connection open; dropping it closes the session.
+    _ssh: russh::client::Handle<EsaHostHandler>,
+    remote: String,
+    total: Option<u64>,
+}
+
+impl SftpFile {
+    async fn read(self, progress: &ProgressFn) -> Result<Vec<u8>, String> {
+        use tokio::io::AsyncReadExt as _;
+
+        let Self {
+            sftp,
+            _ssh,
+            remote,
+            total,
+        } = self;
+        log::info!("Downloading RINEX from ESA GSSC {remote}");
+        let mut file = sftp
+            .open(&remote)
+            .await
+            .map_err(|e| format!("SFTP open '{remote}': {e}"))?;
+        if let Some(total) = total {
+            progress(0, total);
+        }
+        let mut payload = Vec::new();
+        let mut buffer = [0_u8; 16 * 1024];
+        let mut downloaded = 0_u64;
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .await
+                .map_err(|e| format!("SFTP read '{remote}': {e}"))?;
+            if count == 0 {
+                break;
+            }
+            let Some(chunk) = buffer.get(..count) else {
+                return Err("SFTP returned a byte count larger than the read buffer".to_owned());
+            };
+            payload.extend_from_slice(chunk);
+            downloaded = downloaded.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+            if let Some(total) = total {
+                progress(downloaded.min(total), total);
+            }
+        }
+        Ok(payload)
+    }
+}
+
+/// Connects to ESA GSSC over SSH and opens the SFTP subsystem as `anonymous`
+/// with an empty password.
+async fn connect_esa_sftp() -> Result<
+    (
+        russh_sftp::client::SftpSession,
+        russh::client::Handle<EsaHostHandler>,
+    ),
+    String,
+> {
+    use std::{sync::Arc, time::Duration};
+
+    use russh::client;
+
+    let config = Arc::new(client::Config {
+        inactivity_timeout: Some(Duration::from_secs(30)),
+        ..client::Config::default()
+    });
+    let session = async {
+        let mut ssh = client::connect(config, (ESA_SFTP_HOST, ESA_SFTP_PORT), EsaHostHandler)
+            .await
+            .map_err(|e| format!("SFTP connect '{ESA_SFTP_HOST}': {e}"))?;
+        let auth = ssh
+            .authenticate_password("anonymous", "")
+            .await
+            .map_err(|e| format!("SFTP login: {e}"))?;
+        if !matches!(auth, client::AuthResult::Success) {
+            return Err("ESA GSSC refused anonymous SFTP login".to_owned());
+        }
+        let channel = ssh
+            .channel_open_session()
+            .await
+            .map_err(|e| format!("SFTP channel: {e}"))?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|e| format!("SFTP subsystem: {e}"))?;
+        let sftp = russh_sftp::client::SftpSession::new(channel.into_stream())
+            .await
+            .map_err(|e| format!("SFTP session: {e}"))?;
+        Ok((sftp, ssh))
+    };
+    match tokio::time::timeout(Duration::from_secs(30), session).await {
+        Ok(result) => result,
+        Err(_) => Err(format!("SFTP connect to '{ESA_SFTP_HOST}' timed out")),
+    }
+}
+
+/// Queries every source for one day concurrently and returns the first one that
+/// has the file, with the source that answered. Returning drops the remaining queries.
+async fn race_sources(
+    client: &reqwest::Client,
+    sources: &[RinexSource],
+    doy: u32,
+    year: u32,
+    format: RinexFormat,
+) -> Option<(RinexSource, Found)> {
+    let mut queries = tokio::task::JoinSet::new();
+    for source in sources.iter().copied() {
+        let client = client.clone();
+        queries.spawn(async move {
+            (
+                source,
+                query_source(&client, source, doy, year, format).await,
+            )
+        });
+    }
+    while let Some(joined) = queries.join_next().await {
+        match joined {
+            Ok((source, Some(found))) => {
+                log::info!("{} has {}", source.name(), found.name());
+                return Some((source, found));
+            }
+            Ok((_, None)) => {}
+            Err(error) => log::warn!("RINEX query task failed: {error}"),
+        }
+    }
+    None
+}
+
+/// Walks back from `doy`/`year` one day at a time, racing the sources for each day.
+/// Downloads from the first server that has the newest file. A winner whose
+/// payload is not a valid RINEX file is dropped and the remaining servers for
+/// that day are raced again.
+async fn download_newest(
+    sources: &[RinexSource],
+    doy: u32,
+    year: u32,
+    format: RinexFormat,
+    progress: ProgressFn,
+) -> Result<PathBuf, String> {
+    let client = http_client()?;
+    let date = date_of(year, doy)?;
+
+    let mut last_error = None;
+    for back in 0..=LOOKBACK_DAYS {
+        let (day_doy, day_year) = day_back(date, back)?;
+        let mut remaining = sources.to_vec();
+        while let Some((source, found)) =
+            race_sources(&client, &remaining, day_doy, day_year, format).await
+        {
+            let name = found.name().to_owned();
+            match found
+                .read(progress.clone())
+                .await
+                .and_then(|payload| decode_rinex_payload(&payload))
+            {
+                Ok(content) => return write_rinex(&name, &content),
+                Err(error) => {
+                    log::warn!("Invalid RINEX download '{name}': {error}");
+                    last_error = Some(error);
+                    remaining.retain(|other| *other != source);
+                }
+            }
+        }
+    }
+    if let Some(error) = last_error {
+        return Err(format!(
+            "Downloaded file could not be fetched or decoded: {error}"
+        ));
+    }
+    let kind = match format {
+        RinexFormat::Gps => "GPS",
+        RinexFormat::MultiGnss => "multi-GNSS",
+    };
+    Err(format!(
+        "No {kind} file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it from the configured sources"
+    ))
 }
 
 /// Decodes a gzip payload or accepts an uncompressed RINEX navigation file.
@@ -234,74 +603,41 @@ fn write_rinex(name: &str, content: &[u8]) -> Result<PathBuf, String> {
 
 /// Blocking GPS (RINEX 2) download — called from a `std::thread::spawn` thread.
 ///
-/// Walks back from `doy`/`year`, trying the configured sources for each day.
+/// Walks back from `doy`/`year`, racing the configured sources for each day.
 pub(crate) fn blocking_download_gps(
     doy: u32,
     year: u32,
     sources: &[RinexSource],
-    progress: &mut impl FnMut(u64, u64),
+    progress: ProgressFn,
 ) -> Result<PathBuf, String> {
-    let date = date_of(year, doy)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("Runtime: {e}"))?;
-    let client = http_client()?;
-
-    let mut last_payload_error = None;
-    for back in 0..=LOOKBACK_DAYS {
-        let (day_doy, day_year) = day_back(date, back)?;
-        for source in sources {
-            if *source == RinexSource::CddisFtps {
-                match ftp_gps_gz(day_doy, day_year, progress) {
-                    Ok(payload) => match decode_rinex_payload(&payload) {
-                        Ok(content) => {
-                            let name = filename(day_doy, day_year, RinexFormat::Gps);
-                            return write_rinex(&name, &content);
-                        }
-                        Err(error) => {
-                            log::warn!("Invalid RINEX payload from {}: {error}", source.name());
-                            last_payload_error = Some(error);
-                        }
-                    },
-                    Err(error) => log::warn!("{error}"),
-                }
-                continue;
-            }
-            for (name, url) in gps_candidates(*source, day_doy, day_year) {
-                match runtime.block_on(fetch_gz(&client, &url, progress)) {
-                    Ok(Some(payload)) => match decode_rinex_payload(&payload) {
-                        Ok(content) => return write_rinex(&name, &content),
-                        Err(error) => {
-                            log::warn!("Invalid RINEX payload from '{url}': {error}");
-                            last_payload_error = Some(error);
-                        }
-                    },
-                    Ok(None) => {}
-                    Err(error) => log::warn!("{error}"),
-                }
-            }
-        }
-    }
-    if let Some(error) = last_payload_error {
-        return Err(format!("Downloaded file could not be decoded: {error}"));
-    }
-    Err(format!(
-        "No GPS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it from the configured sources"
-    ))
+    let result = runtime.block_on(download_newest(
+        sources,
+        doy,
+        year,
+        RinexFormat::Gps,
+        progress,
+    ));
+    // Dropping a runtime waits for its blocking tasks, and a losing FTP probe
+    // cannot be cancelled. Detach it so the result is reported at once.
+    runtime.shutdown_background();
+    result
 }
 
 fn gps_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, String)> {
     match source {
-        RinexSource::CddisHttps => {
-            let name = filename(doy, year, RinexFormat::Gps);
-            let url = format!("{CDDIS_HTTPS_URL}/{year}/brdc/{name}.gz");
-            vec![(name, url)]
-        }
         RinexSource::SopacGps => {
             let name = format!("auto{doy:03}0.{:02}n", year % 100);
             let url = format!("{SOPAC_URL}/{year}/{doy:03}/{name}.Z");
             vec![(name, url)]
+        }
+        RinexSource::EsaGssc => {
+            let name = filename(doy, year, RinexFormat::Gps);
+            let remote = format!("{ESA_DAILY_DIR}/{year}/brdc/{name}.gz");
+            vec![(name, remote)]
         }
         RinexSource::BkgGpsStations => ["bjfs", "cags", "chum", "cit1"]
             .iter()
@@ -315,21 +651,25 @@ fn gps_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, Stri
     }
 }
 
-/// Fetches the gzip-compressed GPS broadcast file for one day over CDDIS FTPS.
-///
-/// Connects via explicit FTPS and returns the raw `.gz` payload.
+/// An authenticated CDDIS FTPS session positioned on one day's GPS file.
+struct FtpFile {
+    ftp: suppaftp::NativeTlsFtpStream,
+    remote: String,
+    total: Option<u64>,
+}
+
+/// Connects to CDDIS over explicit FTPS and finds the first candidate file for
+/// one day (GPS or multi-GNSS). Returns the file name with the open session, or
+/// `Ok(None)` when no candidate exists.
 ///
 /// A 15-second TCP connect timeout and 30-second socket read/write timeouts
 /// are set so every network operation fails cleanly instead of hanging.
-fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Result<Vec<u8>, String> {
+fn ftp_open(doy: u32, year: u32, format: RinexFormat) -> Result<Option<(String, FtpFile)>, String> {
     use std::{net::ToSocketAddrs as _, time::Duration};
 
     use suppaftp::{NativeTlsConnector, NativeTlsFtpStream};
 
-    progress(0, 0);
-    date_of(year, doy)?;
-
-    log::info!("Connecting to CDDIS FTPS for GPS broadcast data");
+    log::info!("Connecting to CDDIS FTPS for {format:?} broadcast data");
 
     // Build the TLS connector — `native_tls` is re-exported by `suppaftp`.
     let native = suppaftp::native_tls::TlsConnector::new().map_err(|e| format!("TLS init: {e}"))?;
@@ -382,13 +722,39 @@ fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Resul
     ftp.transfer_type(suppaftp::types::FileType::Binary)
         .map_err(|e| format!("FTP binary mode: {e}"))?;
 
-    let name = filename(doy, year, RinexFormat::Gps);
-    let remote = format!("/pub/gps/data/daily/{year}/brdc/{name}.gz");
-    let total = ftp
-        .size(&remote)
-        .ok()
-        .and_then(|size| u64::try_from(size).ok());
-    if let Some(total) = total.filter(|total| *total > 0) {
+    let (dir, names) = match format {
+        RinexFormat::Gps => (
+            CDDIS_GPS_FTP_DIR,
+            vec![filename(doy, year, RinexFormat::Gps)],
+        ),
+        RinexFormat::MultiGnss => (
+            CDDIS_GNSS_FTP_DIR,
+            MULTI_GNSS_PREFIXES
+                .iter()
+                .map(|prefix| multi_gnss_name(prefix, doy, year))
+                .collect(),
+        ),
+    };
+    for name in names {
+        let remote = format!("{dir}/{year}/brdc/{name}.gz");
+        if let Ok(size) = ftp.size(&remote) {
+            let total = u64::try_from(size).ok().filter(|total| *total > 0);
+            return Ok(Some((name, FtpFile { ftp, remote, total })));
+        }
+    }
+    ftp.quit().ok();
+
+    Ok(None)
+}
+
+/// Downloads the gzip-compressed payload of an open CDDIS session and closes it.
+fn ftp_retr_gps(file: FtpFile, progress: &ProgressFn) -> Result<Vec<u8>, String> {
+    let FtpFile {
+        mut ftp,
+        remote,
+        total,
+    } = file;
+    if let Some(total) = total {
         progress(0, total);
     }
     let payload = ftp
@@ -410,7 +776,7 @@ fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Resul
                 };
                 payload.extend_from_slice(chunk);
                 downloaded = downloaded.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
-                if let Some(total) = total.filter(|total| *total > 0) {
+                if let Some(total) = total {
                     progress(downloaded.min(total), total);
                 }
             }
@@ -425,55 +791,24 @@ fn ftp_gps_gz(doy: u32, year: u32, progress: &mut impl FnMut(u64, u64)) -> Resul
 
 /// Downloads the newest multi-GNSS broadcast file (GPS + Galileo, RINEX 3).
 ///
-/// Walks back from `doy`/`year`, trying the configured sources for each day.
-/// Merged sources try the final IGS file before the real-time files.
+/// Walks back from `doy`/`year`, racing the configured sources for each day.
+/// Merged sources prefer the final IGS file over the real-time files.
 pub(crate) async fn download_multi_gnss(
     doy: u32,
     year: u32,
     sources: &[RinexSource],
-    progress: &mut impl FnMut(u64, u64),
+    progress: ProgressFn,
 ) -> Result<PathBuf, String> {
-    let date = date_of(year, doy)?;
-    let client = http_client()?;
-
-    let mut last_payload_error = None;
-    for back in 0..=LOOKBACK_DAYS {
-        let (day_doy, day_year) = day_back(date, back)?;
-        for source in sources {
-            for (name, url) in multi_candidates(*source, day_doy, day_year) {
-                match fetch_gz(&client, &url, progress).await {
-                    Ok(Some(payload)) => match decode_rinex_payload(&payload) {
-                        Ok(content) => return write_rinex(&name, &content),
-                        Err(error) => {
-                            log::warn!("Invalid RINEX payload from '{url}': {error}");
-                            last_payload_error = Some(error);
-                        }
-                    },
-                    Ok(None) => {}
-                    Err(e) => log::warn!("{e}"),
-                }
-            }
-        }
-    }
-    if let Some(error) = last_payload_error {
-        return Err(format!("Downloaded file could not be decoded: {error}"));
-    }
-    Err(format!(
-        "No multi-GNSS file for {year} day {doy:03} or the {LOOKBACK_DAYS} days before it from the configured sources"
-    ))
+    download_newest(sources, doy, year, RinexFormat::MultiGnss, progress).await
 }
 
 fn multi_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, String)> {
     match source {
-        RinexSource::BkgMerged | RinexSource::CddisHttps => MULTI_GNSS_PREFIXES
+        RinexSource::BkgMerged => MULTI_GNSS_PREFIXES
             .iter()
             .map(|prefix| {
                 let name = multi_gnss_name(prefix, doy, year);
-                let url = if source == RinexSource::BkgMerged {
-                    format!("{BKG_BRDC_URL}/{year}/{doy:03}/{name}.gz")
-                } else {
-                    format!("{CDDIS_HTTPS_URL}/{year}/brdc/{name}.gz")
-                };
+                let url = format!("{BKG_BRDC_URL}/{year}/{doy:03}/{name}.gz");
                 (name, url)
             })
             .collect(),
@@ -487,15 +822,42 @@ fn multi_candidates(source: RinexSource, doy: u32, year: u32) -> Vec<(String, St
             let url = format!("{BKG_OBS_URL}/{year}/{doy:03}/{name}.gz");
             vec![(name, url)]
         }
-        RinexSource::CddisFtps | RinexSource::SopacGps | RinexSource::BkgGpsStations => Vec::new(),
+        RinexSource::SopacMerged => {
+            let name = multi_gnss_name("BRDC00IGS_R", doy, year);
+            let url = format!("{SOPAC_URL}/{year}/{doy:03}/{name}.gz");
+            vec![(name, url)]
+        }
+        RinexSource::EsaGssc => MULTI_GNSS_PREFIXES
+            .iter()
+            .map(|prefix| {
+                let name = multi_gnss_name(prefix, doy, year);
+                let remote = format!("{ESA_DAILY_DIR}/{year}/brdc/{name}.gz");
+                (name, remote)
+            })
+            .collect(),
+        RinexSource::CddisFtps
+        | RinexSource::CddisHttps
+        | RinexSource::SopacGps
+        | RinexSource::BkgGpsStations => Vec::new(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        RinexFormat, RinexSource, decode_rinex_payload, filename, gps_candidates, multi_candidates,
+        RinexFormat, RinexSource, decode_rinex_payload, filename, gps_candidates, gps_sources,
+        multi_candidates, multi_sources,
     };
+
+    #[test]
+    fn cddis_is_queried_over_ftps_without_the_login_page() {
+        assert!(gps_sources().contains(&RinexSource::CddisFtps));
+        assert!(multi_sources().contains(&RinexSource::CddisFtps));
+        assert!(!gps_sources().contains(&RinexSource::CddisHttps));
+        assert!(!multi_sources().contains(&RinexSource::CddisHttps));
+        assert!(gps_candidates(RinexSource::CddisHttps, 351, 2026).is_empty());
+        assert!(multi_candidates(RinexSource::CddisHttps, 351, 2026).is_empty());
+    }
 
     #[test]
     fn gps_mirrors_use_their_archive_layouts() {
@@ -506,6 +868,10 @@ mod tests {
         let bkg = gps_candidates(RinexSource::BkgGpsStations, 343, 2026);
         assert!(bkg.first().is_some_and(|(name, url)| {
             name == "bjfs3430.26n" && url.ends_with("/2026/343/bjfs3430.26n.gz")
+        }));
+        let esa = gps_candidates(RinexSource::EsaGssc, 340, 2026);
+        assert!(esa.first().is_some_and(|(name, path)| {
+            name == "brdc3400.26n" && path == "gnss/data/daily/2026/brdc/brdc3400.26n.gz"
         }));
     }
 
@@ -520,6 +886,16 @@ mod tests {
         assert!(station.first().is_some_and(|(name, url)| {
             name == "ABPO00MDG_R_20263430000_01D_MN.rnx"
                 && url.ends_with("/2026/343/ABPO00MDG_R_20263430000_01D_MN.rnx.gz")
+        }));
+        let sopac = multi_candidates(RinexSource::SopacMerged, 343, 2026);
+        assert!(sopac.first().is_some_and(|(name, url)| {
+            name == "BRDC00IGS_R_20263430000_01D_MN.rnx"
+                && url.ends_with("/2026/343/BRDC00IGS_R_20263430000_01D_MN.rnx.gz")
+        }));
+        let esa = multi_candidates(RinexSource::EsaGssc, 340, 2026);
+        assert!(esa.first().is_some_and(|(name, path)| {
+            name == "BRDC00IGS_R_20263400000_01D_MN.rnx"
+                && path == "gnss/data/daily/2026/brdc/BRDC00IGS_R_20263400000_01D_MN.rnx.gz"
         }));
     }
 

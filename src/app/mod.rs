@@ -1165,9 +1165,19 @@ impl MyApp {
             app.initialize_map_centers(walkers::lat_lon(lat, lon), false);
         }
         app.migrate_rinex_selection();
+        // CDDIS HTTPS is retired (login page); drop it from saved lists.
+        app.sim_rinex_gps_sources
+            .retain(|source| *source != crate::rinex::RinexSource::CddisHttps);
+        app.sim_rinex_multi_sources
+            .retain(|source| *source != crate::rinex::RinexSource::CddisHttps);
         for source in crate::rinex::gps_sources() {
             if !app.sim_rinex_gps_sources.contains(&source) {
                 app.sim_rinex_gps_sources.push(source);
+            }
+        }
+        for source in crate::rinex::multi_sources() {
+            if !app.sim_rinex_multi_sources.contains(&source) {
+                app.sim_rinex_multi_sources.push(source);
             }
         }
         app.clear_missing_rinex();

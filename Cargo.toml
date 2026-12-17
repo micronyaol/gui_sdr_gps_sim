@@ -1,6 +1,6 @@
 [package]
 name = "gui_sdr_gps_sim"
-version = "1.4.7+86"
+version = "1.4.8+92"
 authors = ["Okiedocus"]
 edition = "2024"
 include = ["LICENSE", "**/*.rs", "Cargo.toml", "assets/img/icon.ico", "assets/img/icon-256.png"]
@@ -55,6 +55,8 @@ nusb             = "0.2"
 crossbeam-channel = "0.5"
 crossterm        = "0.28"
 serialport = "4"
+russh = { version = "0.66.2", default-features = false, features = ["ring", "kex-dh", "kex-ecdh", "cipher-aes-ctr", "cipher-aes-gcm", "key-ecdsa", "key-rsa", "hash-sha1"] }
+russh-sftp = "4.0.0"
 
 [dev-dependencies]
 approx = "0.5"

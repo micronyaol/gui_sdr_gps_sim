@@ -2,7 +2,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() -> eframe::Result {
-    env_logger::init(); // Log to stderr; control with RUST_LOG=debug
+    // Log to stderr. Default shows app info and RINEX probe details; override with RUST_LOG.
+    env_logger::Builder::from_env(
+        env_logger::Env::default()
+            .default_filter_or("warn,gui_sdr_gps_sim=info,gui_sdr_gps_sim::rinex=debug"),
+    )
+    .init();
 
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|arg| arg == "--apply-update") {
