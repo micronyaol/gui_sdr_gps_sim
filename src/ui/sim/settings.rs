@@ -202,11 +202,6 @@ pub(crate) fn show_sim_settings_tab(app: &mut MyApp, ui: &mut egui::Ui) {
                         }
                     });
                     show_sample_rate_controls(app, ui);
-                    ui.label(egui::RichText::new(tr(
-                        ui,
-                        "A matching .TXT file is created automatically. Auto uses the same rate as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility.",
-                        "Файл .TXT с тем же именем создаётся автоматически. Авто использует ту же частоту, что и HackRF; для совместимости с PortaPack вручную выберите 2,6 МГц.",
-                    )).small().weak());
                 }
                 crate::simulator::SimOutputType::Udp => {
                     ui.horizontal(|ui| {
