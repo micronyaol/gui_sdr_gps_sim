@@ -10,8 +10,18 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+### Added
+
+- Status bar notices now share one renderer: each side shows its most urgent notice (errors and in-progress work first), with a "+N more" button at the right edge that opens a flyout listing all notices.
+- App update notices (available, downloading, ready to install, error) appear in the status bar like the RINEX notice. Dismiss hides an available update until a newer version is published; installing is disabled while a simulation runs.
+
 ### Fixed
 
+- RINEX auto-update no longer requests the same file again every 15 minutes after a successful download that is still stale; it waits 60 minutes, and the 15-minute retry applies only after a failed download. While waiting, the status bar says the server has no newer data yet instead of offering the same update.
+- App update check errors are shown in the status bar again.
+- Status-bar messages are one line each and the bar never grows taller: long errors are truncated with the full text in a tooltip, and the window lists every notice. Warning text is readable in the light theme.
+- A RINEX download shows one status message while it runs instead of also showing the stale-data advisory.
+- Status-bar errors (portable settings, location, RINEX, map, route import and route generation) now appear in the left column as inline errors, with one colour rule for every notice severity.
 - Serialize Mayhem serial-console access so the USB monitor cannot hold the
   port open while a mode-switch action sends its command.
 - Retry PortaPack firmware-info reads after USB reset so a newly reconnected

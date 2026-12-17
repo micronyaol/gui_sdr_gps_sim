@@ -61,6 +61,7 @@ Cross-platform desktop GUI app using [egui](https://github.com/emilk/egui) / [ef
 | `src/ui/mod.rs` | `update()` — the per-frame entry point; polls background tasks, then delegates |
 | `src/ui/chrome.rs` | Nav sidebar, `navigate()`, central-panel dispatch. **All `include_image!` macros live here**, so asset paths are `../../assets/img/` |
 | `src/ui/widgets.rs` | Helpers shared across pages: `page_heading`, `section_title`, `add_map_zoom_controls`, `sortable_header_text`, `format_duration` |
+| `src/ui/notices.rs` | Status-bar notices: `collect_notices()` builds the error (left column), RINEX, map and app-update notices; inline/overflow selection, the "+N more" flyout, and the install confirmation. Add new status messages here |
 | `src/ui/home.rs` | Home page + `home_card()` |
 | `src/ui/route.rs` | Create UMF Route page, its maps, and `RoutePageActions` |
 | `src/ui/waypoints.rs` | Manage Waypoints page, table, add form, and `WaypointPageActions` |
@@ -101,7 +102,7 @@ simulation errors.
 
 **Data flow for GPS simulation:**
 
-1. User selects a RINEX nav file (or downloads it via `download_rinex()`: RINEX 2 on a dedicated OS thread, RINEX 3 on `self.rt`) and a UMF motion file, then clicks "Start". The opt-in **RINEX Updates** checkbox rechecks freshness every five idle minutes via the same background analysis, including between download attempts, and downloads only when the selected file is missing or stale. It uses the configured format and sources, preserves initialized constellation settings, and spaces automatic download attempts at least 15 minutes apart.
+1. User selects a RINEX nav file (or downloads it via `download_rinex()`: RINEX 2 on a dedicated OS thread, RINEX 3 on `self.rt`) and a UMF motion file, then clicks "Start". The opt-in **RINEX Updates** checkbox rechecks freshness every five idle minutes via the same background analysis, including between download attempts, and downloads only when the selected file is missing or stale. It uses the configured format and sources, preserves initialized constellation settings, and spaces automatic download attempts at least 15 minutes apart after a failure, or 60 minutes after a successful download that is still stale.
 2. The UI spawns a dedicated OS thread running `simulator::worker::run()` (dynamic route) or `run_static_loop()` (fixed position).
 3. `worker` calls `gps_sim::Simulator::builder()` with RINEX path, location/motion-file, output target, stop flag, and an `on_event` callback, then calls `.run()`.
 4. Inside `gps_sim`, the signal chain is: RINEX → ephemeris → channel allocator (≤12 SVs) → 100 ms IQ accumulation loop → FIFO (8 × 262 KB) → TX thread → HackRF / IQ file / PortaPack C8 + TXT metadata / UDP / TCP / Null.

@@ -5,6 +5,8 @@
 //! split across sibling modules by area - [`routes`], [`library`], [`waypoints`],
 //! and [`simulation`] each add their own `impl MyApp` block.
 
+#[cfg(debug_assertions)]
+mod debug_notices;
 mod library;
 mod routes;
 mod simulation;
@@ -320,6 +322,12 @@ pub struct MyApp {
     pub theme_preference: egui::ThemePreference,
     /// Interface language chosen in the navigation panel.
     pub(crate) language: Language,
+    /// App release tag whose "update available" status-bar notice the user dismissed.
+    #[serde(default)]
+    pub(crate) dismissed_update_tag: Option<String>,
+    /// Whether the restart-to-install confirmation is open (not persisted).
+    #[serde(skip)]
+    pub(crate) update_install_confirm: bool,
 
     /// Active tab on the GPS Simulator page.
     pub sim_tab: SimTab,
@@ -739,6 +747,8 @@ impl Default for MyApp {
             sim_sample_rate_auto: true,
             theme_preference: egui::ThemePreference::default(),
             language: Language::default(),
+            dismissed_update_tag: None,
+            update_install_confirm: false,
             sim_start_time: "now".to_owned(),
             sim_time_override: false,
             sim_ionospheric_disable: false,
@@ -1169,6 +1179,8 @@ impl MyApp {
         let current_mode = app.current_mode;
         crate::ui::chrome::navigate(&mut app, current_mode);
         app.update_state.start_check();
+        #[cfg(debug_assertions)]
+        debug_notices::apply_from_env(&mut app);
         app.start_hackrf_monitor(cc.egui_ctx.clone());
         app
     }
@@ -1601,11 +1613,39 @@ mod tests {
             event,
             RinexDownloadEvent::Finished { result: Err(_), .. }
         ));
+        // The UI poll records a failed download as an error; the retry interval depends on it.
+        app.sim_rinex_dl_error = Some(crate::app::UiError::new("failed", "не удалось"));
         assert_eq!(
             app.poll_rinex_auto_update(now + Duration::from_secs(899)),
             Some(Duration::from_secs(1))
         );
         assert!(!app.rinex_busy());
+        Ok(())
+    }
+
+    #[test]
+    fn stale_file_after_successful_download_waits_before_redownloading()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let now = Instant::now();
+        let mut app = MyApp {
+            sim_rinex_auto_update: true,
+            sim_rinex_path: Some(PathBuf::from("stale.rnx")),
+            sim_rinex_stale: Some(true),
+            // Future timestamp keeps the analysis check from firing during the test.
+            sim_rinex_last_check: Some(now + Duration::from_secs(3600)),
+            sim_rinex_last_download: Some(now),
+            sim_rinex_multi_sources: Vec::new(), // Exercise the worker without network requests.
+            ..MyApp::default()
+        };
+        assert_eq!(
+            app.poll_rinex_auto_update(now + Duration::from_secs(15 * 60)),
+            Some(Duration::from_secs(5 * 60))
+        );
+        assert!(app.sim_rinex_download.is_none());
+        app.poll_rinex_auto_update(now + Duration::from_secs(60 * 60));
+        app.sim_rinex_download
+            .take()
+            .ok_or("refresh download did not start after the refresh interval")?;
         Ok(())
     }
 

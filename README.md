@@ -237,7 +237,7 @@ Simulates a receiver moving along a route loaded from a CSV file.
    - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or [BKG GPS stations](https://igs.bkg.bund.de/root_ftp/IGS/obs/). BKG station files may be less complete than merged files.
    - **RINEX 3 multi-GNSS** (the default) uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
    - **Sources…** changes the saved source priority separately for each format. For each UTC day, starting with today and going back up to seven days, the app tries sources in that order; it stops at the first successful download.
-   - **Update automatically** is off by default. When enabled, the app checks the selected file on launch and every five minutes while idle, even between download attempts. It downloads using the configured format and sources only if the file is missing or its median GPS ephemeris age exceeds two hours. Updates wait for any running simulation to stop; if the data is still missing or stale, automatic download attempts are at least 15 minutes apart.
+   - **Update automatically** is off by default. When enabled, the app checks the selected file on launch and every five minutes while idle, even between download attempts. It downloads using the configured format and sources only if the file is missing or its median GPS ephemeris age exceeds two hours. Updates wait for any running simulation to stop. After a failed attempt, the next automatic attempt waits at least 15 minutes. After a successful download that is still stale, the next attempt waits at least 60 minutes.
    The format choice controls downloads only; it does not change the selected file.
 
 2. **Select a route** — either:
@@ -356,6 +356,8 @@ The simulator tracks up to 24 channels across enabled constellations.
 | **Null** | Generate the signal but discard all output. Useful for benchmarking or testing without hardware. |
 
 While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
+
+The right side of the status bar shows notices: RINEX and offline-map updates, and app update availability, download, and install-ready states. Errors from portable settings, location, RINEX, map, route import and route generation appear on the left. Up to two advisories show inline; working and error notices always show. A **+N more** button at the right edge opens a flyout listing all notices. An available update can be dismissed for that version. Installing an update waits until no simulation is running.
 
 > The UDP and TCP outputs work with the included [GNU Radio flow graphs](#gnu-radio-flow-graphs).
 >
@@ -602,6 +604,7 @@ gui_sdr_gps_sim/
 │   │   ├── mod.rs           Per-frame update(); polls background tasks
 │   │   ├── chrome.rs        Sidebar, central-panel dispatch
 │   │   ├── widgets.rs       Shared headings, tables, map zoom controls
+│   │   ├── notices.rs       Status-bar notices and the full notice list
 │   │   ├── route.rs         Create Route page
 │   │   ├── waypoints.rs     Manage Waypoints page
 │   │   ├── library.rs       Route Library page

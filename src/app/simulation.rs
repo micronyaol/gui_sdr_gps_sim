@@ -12,7 +12,11 @@ use std::{
 use crate::app::MyApp;
 
 const RINEX_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Wait after a failed download before trying again.
 const RINEX_RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
+/// Wait after a successful download whose data is still stale: the server
+/// has nothing newer until its next publication, so do not re-request it.
+pub(crate) const RINEX_REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 pub(crate) fn parse_sim_location(lat: &str, lon: &str, alt: &str) -> Option<(f64, f64, f64)> {
     let (lat, lon) = crate::geo::parse_lat_lon(lat, lon)?;
@@ -38,15 +42,16 @@ impl MyApp {
             return None;
         }
 
-        let next_check = if let Some(path) = &self.sim_rinex_path {
+        let next_check = if let Some(path) = self.sim_rinex_path.clone() {
             let remaining = self.sim_rinex_last_check.map_or(Duration::ZERO, |last| {
                 RINEX_CHECK_INTERVAL.saturating_sub(now.saturating_duration_since(last))
             });
             if remaining.is_zero() {
-                self.start_rinex_analysis(path.clone(), false, now);
+                self.start_rinex_analysis(path, false, now);
                 return Some(Duration::ZERO);
             }
             if self.sim_rinex_stale != Some(true) {
+                // Fresh data never triggers a download.
                 return Some(remaining);
             }
             Some(remaining)
@@ -54,15 +59,31 @@ impl MyApp {
             None
         };
 
+        // A stale result right after a successful download is not a reason to
+        // download again straight away; only a failed attempt uses the short retry.
+        let retry_interval = if self.sim_rinex_dl_error.is_some() {
+            RINEX_RETRY_INTERVAL
+        } else {
+            RINEX_REFRESH_INTERVAL
+        };
         if let Some(last_download) = self.sim_rinex_last_download {
             let remaining =
-                RINEX_RETRY_INTERVAL.saturating_sub(now.saturating_duration_since(last_download));
+                retry_interval.saturating_sub(now.saturating_duration_since(last_download));
             if !remaining.is_zero() {
                 return Some(next_check.map_or(remaining, |check| check.min(remaining)));
             }
         }
         self.start_rinex_download(!self.sim_rinex_constellations_initialized, now);
         Some(Duration::ZERO)
+    }
+
+    /// True after a successful download whose data is still stale, until the refresh wait ends.
+    pub(crate) fn rinex_refresh_pending(&self, now: Instant) -> bool {
+        self.sim_rinex_stale == Some(true)
+            && self.sim_rinex_dl_error.is_none()
+            && self
+                .sim_rinex_last_download
+                .is_some_and(|last| now.saturating_duration_since(last) < RINEX_REFRESH_INTERVAL)
     }
 
     /// Clear a selected navigation file that has been removed from disk.

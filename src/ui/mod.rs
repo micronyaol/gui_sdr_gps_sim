@@ -9,6 +9,7 @@ pub(crate) mod chrome;
 pub(crate) mod fonts;
 pub(crate) mod language;
 pub(crate) mod library;
+pub(crate) mod notices;
 pub(crate) mod route;
 pub(crate) mod sim;
 pub(crate) mod waypoints;
@@ -18,8 +19,7 @@ use eframe::egui;
 
 use crate::app::{AppStatus, MyApp, RinexDownloadEvent, UiError};
 use crate::ui::chrome::{show_central_panel, show_nav_panel};
-use crate::ui::language::{language as ui_language, tr, tr_format};
-use crate::ui::widgets::status_message;
+use crate::ui::language::language as ui_language;
 
 /// Main render entry point, called every frame by `eframe::App::ui`.
 #[expect(
@@ -423,11 +423,11 @@ fn poll_map_download(app: &mut MyApp, ctx: &egui::Context) {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "status bar lays out RINEX, map and simulator status in one closure"
-)]
 fn show_status_bar(app: &mut MyApp, root_ui: &mut egui::Ui) {
+    let lang = ui_language(root_ui);
+    let running = notices::simulation_running(app);
+    let notices = notices::collect_notices(app, lang, running);
+    let mut actions = Vec::new();
     egui::Panel::bottom("app_status_bar")
         .resizable(false)
         .show(root_ui, |ui| {
@@ -438,166 +438,31 @@ fn show_status_bar(app: &mut MyApp, root_ui: &mut egui::Ui) {
                 let [left, right] = columns else {
                     return;
                 };
-                left.horizontal_wrapped(|ui| {
-                    let mut has_status = false;
-                    let lang = ui_language(ui);
-                    let simulation_running = app.sim_thread.is_some()
-                        || app.sim_static_thread.is_some()
-                        || app.sim_interactive_thread.is_some();
-                    if simulation_running {
+                // One row per column: the bar must stay a single line high.
+                left.horizontal(|ui| {
+                    if running {
                         crate::ui::sim::show_output_summary(ui, app);
-                        has_status = true;
                     }
-                    if let Some(error) = &app.portable_error {
-                        if has_status {
-                            ui.separator();
-                        }
-                        status_message(ui, error.text(lang), egui::Color32::RED);
-                        has_status = true;
-                    }
-                    if let Some(error) = &app.location_error {
-                        if has_status {
-                            ui.separator();
-                        }
-                        status_message(ui, error.text(lang), egui::Color32::RED);
-                        has_status = true;
-                    }
-                    if let Some(error) = &app.sim_rinex_dl_error {
-                        if has_status {
-                            ui.separator();
-                        }
-                        status_message(
-                            ui,
-                            format!("RINEX: {}", error.text(lang)),
-                            egui::Color32::RED,
-                        );
-                        has_status = true;
-                    }
-                    if let Some(error) = &app.map_error {
-                        if has_status {
-                            ui.separator();
-                        }
-                        status_message(
-                            ui,
-                            tr_format!(ui, "Map: {}", "Карта: {}", error.text(lang)),
-                            egui::Color32::RED,
-                        );
-                        has_status = true;
-                    }
-                    if let Some(error) = &app.draw_route_status {
-                        if has_status {
-                            ui.separator();
-                        }
-                        status_message(
-                            ui,
-                            tr_format!(
-                                ui,
-                                "Route import: {}",
-                                "Импорт маршрута: {}",
-                                error.text(lang)
-                            ),
-                            egui::Color32::RED,
-                        );
-                        has_status = true;
-                    }
-                    if let AppStatus::Error(error) = &app.status {
-                        if has_status {
-                            ui.separator();
-                        }
-                        status_message(
-                            ui,
-                            tr_format!(ui, "Route: {}", "Маршрут: {}", error.text(lang)),
-                            egui::Color32::RED,
-                        );
-                    }
+                    let left_notices = notices::inline_notices(&notices, notices::Column::Left);
+                    notices::show_column(ui, &left_notices, &mut actions);
                 });
+                // Right-to-left: the first-added widget sits at the far right, so the
+                // "+N more" button is added before the inline notice column.
                 right.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut has_status = app.sim_rinex_stale == Some(true);
-                    if has_status {
-                        let running = app.sim_thread.is_some()
-                            || app.sim_static_thread.is_some()
-                            || app.sim_interactive_thread.is_some();
-                        let busy = app.rinex_busy();
-                        let update_label = if busy {
-                            tr(ui, "Updating…", "Обновление…")
-                        } else {
-                            tr(ui, "Update", "Обновить")
-                        };
-                        if ui
-                            .add_enabled(!running && !busy, egui::Button::new(update_label))
-                            .clicked()
-                        {
-                            app.update_rinex();
-                        }
-                        ui.colored_label(
-                            egui::Color32::GOLD,
-                            tr(
-                                ui,
-                                "RINEX data is missing or out of date",
-                                "Данные RINEX отсутствуют или устарели",
-                            ),
-                        );
-                        has_status = true;
+                    let hidden = notices::hidden_count(&notices);
+                    if hidden > 0 {
+                        notices::show_more_button(ui, hidden, &notices, &mut actions);
                     }
-                    if app.sim_rinex_download.is_some() {
-                        if has_status {
-                            ui.separator();
-                        }
-                        if let Some(progress) = app.sim_rinex_progress {
-                            ui.add(
-                                egui::ProgressBar::new(progress)
-                                    .desired_width(100.0)
-                                    .show_percentage(),
-                            );
-                        } else {
-                            ui.label(tr(ui, "Downloading…", "Загрузка…"));
-                        }
-                        has_status = true;
-                    } else if app.sim_rinex_analysis.is_some() {
-                        if has_status {
-                            ui.separator();
-                        }
-                        ui.label(tr(
-                            ui,
-                            "Analyzing navigation data…",
-                            "Анализ навигационных данных…",
-                        ));
-                        has_status = true;
-                    }
-                    if app.map_stale && app.map_download.is_none() {
-                        if ui.button(tr(ui, "Update map", "Обновить карту")).clicked()
-                        {
-                            app.download_offline_map(true, false);
-                        }
-                        ui.colored_label(
-                            egui::Color32::GOLD,
-                            tr(
-                                ui,
-                                "Offline map is over 6 months old",
-                                "Офлайн-карта старше 6 месяцев",
-                            ),
-                        );
-                        has_status = true;
-                    }
-                    if app.map_download.is_some() {
-                        if has_status {
-                            ui.separator();
-                        }
-                        if let Some(progress) = app.map_progress {
-                            ui.add(
-                                egui::ProgressBar::new(progress)
-                                    .desired_width(100.0)
-                                    .show_percentage(),
-                            );
-                        } else {
-                            ui.label(tr(ui, "Downloading…", "Загрузка…"));
-                        }
-                        // Right-to-left layout: added last, shown to the left of the bar.
-                        ui.label(tr(ui, "Downloading offline map:", "Загрузка офлайн-карты:"));
-                    }
+                    let visible = notices::inline_notices(&notices, notices::Column::Right);
+                    notices::show_column(ui, &visible, &mut actions);
                 });
             });
         });
+    let ctx = root_ui.ctx().clone();
+    for action in actions {
+        notices::apply_action(app, action);
+    }
+    notices::show_install_confirm(app, &ctx, lang);
 }
 
 fn update_map_theme(app: &mut MyApp, ctx: &egui::Context) {
@@ -770,15 +635,31 @@ mod tests {
                 ],
             ),
         ] {
-            crate::ui::language::set_language(&context, language);
-            let output = run_test_ui(&context, egui::RawInput::default(), |ui| {
-                show_status_bar(&mut app, ui);
-            });
+            let notices = super::notices::collect_notices(&app, language, false);
+            let texts: Vec<&str> = notices.iter().map(|notice| notice.text.as_str()).collect();
             for label in expected {
-                assert!(output.shapes.iter().any(|shape| {
-                    matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)
-                }), "missing status label: {label}");
+                assert!(
+                    texts.iter().any(|text| text == &label),
+                    "missing status label: {label}"
+                );
             }
+            crate::ui::language::set_language(&context, language);
+            // The bottom panel sizes itself from the previous frame, so warm up once first.
+            let mut draw = |ui: &mut egui::Ui| show_status_bar(&mut app, ui);
+            let input = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            run_test_ui(&context, input(), &mut draw);
+            let output = run_test_ui(&context, input(), &mut draw);
+            // Only the most urgent error per column is inline; it must be drawn in this language.
+            let prefix = expected[0].split(':').next().unwrap_or(expected[0]);
+            assert!(output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().starts_with(prefix))
+            }), "missing inline status label prefix: {prefix}");
         }
     }
 

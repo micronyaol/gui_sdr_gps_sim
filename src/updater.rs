@@ -69,6 +69,44 @@ pub(crate) struct ReadyUpdate {
     map: Option<PathBuf>,
 }
 
+// Also built in debug builds for the status-bar debug triggers (see app/debug_notices.rs).
+#[cfg(any(test, debug_assertions))]
+impl ReleaseInfo {
+    pub(crate) fn for_tests(tag: &str) -> Self {
+        Self {
+            tag: tag.to_owned(),
+            url: format!("https://github.com/micronyaol/gui_sdr_gps_sim/releases/tag/{tag}"),
+            asset: ReleaseAsset {
+                url: String::new(),
+                name: String::new(),
+                digest: String::new(),
+                size: 1,
+            },
+        }
+    }
+}
+
+#[cfg(any(test, debug_assertions))]
+impl ReadyUpdate {
+    pub(crate) fn for_tests(release: ReleaseInfo) -> Self {
+        Self {
+            release,
+            stage_dir: PathBuf::new(),
+            executable: PathBuf::new(),
+            map: None,
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+impl UpdateState {
+    /// Replaces the status and drops any pending check, so its result cannot overwrite it.
+    pub(crate) fn set_debug_status(&mut self, status: UpdateStatus) {
+        self.receiver = None;
+        self.status = status;
+    }
+}
+
 enum UpdateEvent {
     Checked(Result<Option<ReleaseInfo>, String>),
     DownloadProgress { downloaded: u64, total: Option<u64> },
