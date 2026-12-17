@@ -27,8 +27,9 @@ jobs:
       - name: Create data branch
         if: steps.data.outcome == 'failure'
         run: |
-          git init -b rinex-data .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git checkout --orphan rinex-data
+          git rm -rf --quiet . || true
+          git clean -fdxq
 
       - name: Download RINEX 2 and RINEX 3
         run: |
