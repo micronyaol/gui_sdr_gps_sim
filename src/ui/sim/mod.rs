@@ -123,17 +123,10 @@ pub(crate) fn show_sdr_gps_header(app: &mut MyApp, ui: &mut egui::Ui) {
                 )
                 .clicked()
             {
-                if app.sim_output_type == SimOutputType::HackRf {
-                    ui.ctx().data_mut(|data| {
-                        data.insert_temp(egui::Id::new("rf_start_confirmation_open"), true);
-                    });
-                } else {
-                    start_simulation(app, mode);
-                }
+                start_simulation(app, mode);
             }
         });
     });
-    show_rf_confirmation(app, ui.ctx(), mode);
     ui.add_space(2.0);
     show_sim_tabs(app, ui);
     ui.separator();
@@ -175,62 +168,6 @@ fn start_simulation(app: &mut MyApp, mode: SimTab) {
         SimTab::Static => app.start_static_simulation(),
         SimTab::Interactive => app.start_interactive_simulation(),
         SimTab::Settings => {}
-    }
-}
-
-fn show_rf_confirmation(app: &mut MyApp, ctx: &egui::Context, mode: SimTab) {
-    let id = egui::Id::new("rf_start_confirmation_open");
-    let mut open = ctx.data(|data| data.get_temp::<bool>(id).unwrap_or_default());
-    if !open {
-        return;
-    }
-
-    let mut confirmed = false;
-    let mut cancelled = false;
-    crate::ui::widgets::app_window(
-        app.language
-            .text("Confirm RF output", "Подтвердите передачу"),
-    )
-    .id(id.with("window"))
-    .open(&mut open)
-    .resizable(false)
-    .show(ctx, |ui| {
-        ui.label(tr(
-            ui,
-            "Starting this simulation will transmit RF through the HackRF.",
-            "Запуск симуляции включит передачу радиосигнала через HackRF.",
-        ));
-        ui.label(tr_format!(
-            ui,
-            "Centre frequency: {:.3} MHz · TX gain: {} dB · RF amplifier: {}",
-            "Центральная частота: {:.3} МГц · усиление TX: {} дБ · ВЧ-усилитель: {}",
-            app.sim_center_freq as f64 / 1_000_000.0,
-            app.sim_txvga_gain,
-            if app.sim_amp_enable {
-                tr(ui, "on", "включён")
-            } else {
-                tr(ui, "off", "выключен")
-            },
-        ));
-        ui.horizontal(|ui| {
-            if ui.button(tr(ui, "Cancel", "Отмена")).clicked() {
-                cancelled = true;
-            }
-            if ui
-                .button(tr(ui, "Start RF output", "Начать передачу"))
-                .clicked()
-            {
-                confirmed = true;
-            }
-        });
-    });
-
-    if confirmed || cancelled {
-        open = false;
-    }
-    ctx.data_mut(|data| data.insert_temp(id, open));
-    if confirmed && app.sim_output_type == SimOutputType::HackRf {
-        start_simulation(app, mode);
     }
 }
 

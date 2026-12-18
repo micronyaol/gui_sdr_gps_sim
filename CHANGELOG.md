@@ -10,6 +10,10 @@ suffix is build metadata, not a separate feature release.
 
 ## [Unreleased]
 
+### Changed
+
+- Start HackRF transmission immediately when the simulator's Start button is clicked.
+
 ## [1.5.5+95] — 2026-12-18
 
 ### Added
