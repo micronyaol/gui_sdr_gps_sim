@@ -105,7 +105,8 @@ Download the latest release for your platform from the [Releases page](https://g
 | macOS (Apple Silicon) | `gui_sdr_gps_sim-macos-aarch64.tar.gz` |
 | macOS (Intel) | `gui_sdr_gps_sim-macos-x86_64.tar.gz` |
 
-Extract and run the binary. No installer is required. Release archives include
+Extract the release archive (ZIP on Windows, TAR.GZ on Linux and macOS) and run
+the binary. No installer is required. Release archives include
 the global offline map overview when available; regional detail is downloaded
 separately.
 

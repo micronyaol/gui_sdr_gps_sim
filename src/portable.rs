@@ -164,15 +164,28 @@ mod tests {
     fn settings_transfer_preserves_application_state() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("app.ron");
+        std::fs::write(
+            &path,
+            r#"{"app":"(sim_static_lat:\"51.50\")","window":"(maximized:true)"}"#,
+        )?;
+        let values: HashMap<String, String> = ron::from_str(&std::fs::read_to_string(&path)?)?;
+        let previous: crate::app::MyApp =
+            ron::from_str(values.get(eframe::APP_KEY).ok_or("missing app state")?)?;
+        assert_eq!(previous.sim_static_lat, "51.50");
+
         let app = crate::app::MyApp {
             sim_static_lat: "52.37".to_owned(),
-            ..Default::default()
+            ..previous
         };
         write_settings(&path, &app).map_err(std::io::Error::other)?;
         let values: HashMap<String, String> = ron::from_str(&std::fs::read_to_string(path)?)?;
         let restored: crate::app::MyApp =
             ron::from_str(values.get(eframe::APP_KEY).ok_or("missing app state")?)?;
         assert_eq!(restored.sim_static_lat, "52.37");
+        assert_eq!(
+            values.get("window").map(String::as_str),
+            Some("(maximized:true)")
+        );
         Ok(())
     }
 }

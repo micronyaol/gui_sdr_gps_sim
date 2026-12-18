@@ -11,7 +11,6 @@ use std::{
 };
 
 use eframe::egui;
-use fs2::FileExt as _;
 use semver::Version;
 use sha2::{Digest as _, Sha256};
 
@@ -258,7 +257,7 @@ impl UpdateState {
             .open(&lock_path)
             .map_err(|error| format!("Could not prepare update handoff: {error}"))?;
         exit_lock
-            .lock_exclusive()
+            .lock()
             .map_err(|error| format!("Could not lock update handoff: {error}"))?;
         let mut command = Command::new(&update.executable);
         command
@@ -493,13 +492,7 @@ fn accepted_archive_path(name: &str, executable_name: &str) -> Result<PathBuf, S
     }
 }
 
-#[cfg_attr(
-    all(not(test), not(windows)),
-    expect(
-        dead_code,
-        reason = "ZIP archives are only used by Windows release builds"
-    )
-)]
+#[cfg(windows)]
 fn extract_zip_archive(archive: &Path, destination: &Path) -> Result<ExtractedFiles, String> {
     let file = File::open(archive).map_err(|error| error.to_string())?;
     let mut zip = zip::ZipArchive::new(file)
@@ -551,13 +544,7 @@ fn extract_zip_archive(archive: &Path, destination: &Path) -> Result<ExtractedFi
     finish_extraction(executable, map)
 }
 
-#[cfg_attr(
-    all(not(test), windows),
-    expect(
-        dead_code,
-        reason = "TAR archives are only used by Unix release builds"
-    )
-)]
+#[cfg(not(windows))]
 fn extract_tar_archive(archive: &Path, destination: &Path) -> Result<ExtractedFiles, String> {
     let file = File::open(archive).map_err(|error| error.to_string())?;
     let decoder = flate2::read::GzDecoder::new(file);
@@ -720,10 +707,10 @@ fn wait_for_parent_exit(exit_lock: &Path) -> Result<File, String> {
         .open(exit_lock)
         .map_err(|error| format!("Could not open update handoff lock: {error}"))?;
     loop {
-        match lock_file.try_lock_exclusive() {
+        match lock_file.try_lock() {
             Ok(()) => return Ok(lock_file),
-            Err(error) if is_lock_held(&error) => {}
-            Err(error) => {
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(error)) => {
                 return Err(format!("Could not wait for the app to exit: {error}"));
             }
         }
@@ -732,16 +719,6 @@ fn wait_for_parent_exit(exit_lock: &Path) -> Result<File, String> {
         }
         thread::sleep(Duration::from_millis(100));
     }
-}
-
-#[cfg(windows)]
-fn is_lock_held(error: &std::io::Error) -> bool {
-    error.kind() == std::io::ErrorKind::WouldBlock || matches!(error.raw_os_error(), Some(32 | 33))
-}
-
-#[cfg(not(windows))]
-fn is_lock_held(error: &std::io::Error) -> bool {
-    error.kind() == std::io::ErrorKind::WouldBlock
 }
 
 fn copy_map_tree(source: &Path, destination: &Path) -> Result<(), String> {
@@ -992,7 +969,6 @@ mod tests {
         Version, accepted_archive_path, release_version, show_update_controls, wait_for_parent_exit,
     };
     use crate::ui::fonts::run_test_ui;
-    use fs2::FileExt as _;
     use std::{fs::OpenOptions, path::Path, thread, time::Duration};
 
     #[test]
@@ -1114,9 +1090,10 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn update_zip_extracts_the_executable_and_map_files() {
-        use super::extract_zip_archive;
+        use super::extract_archive;
         use std::{fs, fs::File, io::Write as _};
         use zip::write::SimpleFileOptions;
 
@@ -1136,7 +1113,7 @@ mod tests {
 
         let destination = temporary.path().join("extracted");
         fs::create_dir(&destination).expect("create extraction directory");
-        let extracted = extract_zip_archive(&archive_path, &destination).expect("extract ZIP");
+        let extracted = extract_archive(&archive_path, &destination).expect("extract ZIP");
         assert_eq!(
             fs::read(destination.join(extracted.executable)).expect("read binary"),
             b"binary"
@@ -1152,9 +1129,10 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn update_tar_extracts_the_executable_and_map_files() {
-        use super::extract_tar_archive;
+        use super::extract_archive;
         use flate2::{Compression, write::GzEncoder};
 
         fn append_file(
@@ -1188,7 +1166,7 @@ mod tests {
 
         let destination = temporary.path().join("extracted");
         std::fs::create_dir(&destination).expect("create extraction directory");
-        let extracted = extract_tar_archive(&archive_path, &destination).expect("extract TAR");
+        let extracted = extract_archive(&archive_path, &destination).expect("extract TAR");
         assert_eq!(
             std::fs::read(destination.join(extracted.executable)).expect("read binary"),
             b"binary"
@@ -1272,14 +1250,28 @@ mod tests {
             .create_new(true)
             .open(&lock_path)
             .expect("create lock file");
-        held_lock.lock_exclusive().expect("lock file for app");
+        held_lock.lock().expect("lock file for app");
+        let probe = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .expect("open independent lock handle");
+        assert!(matches!(
+            probe.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
 
         let release_lock = thread::spawn(move || {
             thread::sleep(Duration::from_millis(50));
-            fs2::FileExt::unlock(&held_lock).expect("release app lock");
+            drop(held_lock);
         });
         let acquired_lock = wait_for_parent_exit(&lock_path).expect("wait for app lock");
         release_lock.join().expect("join lock releaser");
-        fs2::FileExt::unlock(&acquired_lock).expect("release installer lock");
+        assert!(matches!(
+            probe.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(acquired_lock);
+        probe.try_lock().expect("installer lock released on close");
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "gui_sdr_gps_sim"
-version = "1.5.5+95"
+version = "1.5.9+97"
 authors = ["Okiedocus"]
 edition = "2024"
 include = ["LICENSE", "**/*.rs", "Cargo.toml", "assets/img/icon.ico", "assets/img/icon-256.png"]
@@ -28,16 +28,13 @@ epaint_default_fonts = "0.36.2"
 geo = "0.33.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["charset", "http2", "json", "rustls", "system-proxy"] }
 tokio = { version = "1.49.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
-fs2 = "0.4"
 semver = "1"
 sha2 = "0.10"
-tar = "0.4"
-zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # You only need serde if you want app persistence:
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-ron = "0.11"
+ron = "0.12"
 sys-locale = "0.3"
 tempfile = "3"
 walkers = { version = "0.60", features = ["mvt", "serde"] }
@@ -57,6 +54,12 @@ crossterm        = "0.28"
 serialport = "4"
 russh = { version = "0.66.2", default-features = false, features = ["ring", "kex-dh", "kex-ecdh", "cipher-aes-ctr", "cipher-aes-gcm", "key-ecdsa", "key-rsa", "hash-sha1"] }
 russh-sftp = "4.0.0"
+
+[target.'cfg(windows)'.dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(not(windows))'.dependencies]
+tar = "0.4"
 
 [dev-dependencies]
 approx = "0.5"

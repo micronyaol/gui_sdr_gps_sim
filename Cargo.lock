@@ -1512,7 +1512,7 @@ dependencies = [
  "pollster 1.0.3",
  "profiling",
  "raw-window-handle",
- "ron 0.12.3",
+ "ron",
  "serde",
  "static_assertions",
  "wasm-bindgen",
@@ -1538,7 +1538,7 @@ dependencies = [
  "log",
  "nohash-hasher",
  "profiling",
- "ron 0.12.3",
+ "ron",
  "serde",
  "smallvec",
  "unicode-segmentation",
@@ -2035,16 +2035,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fs2"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9564fc758e15025b46aa6643b1b77d047d1a56a1aea6e01002ac0c7026876213"
-dependencies = [
- "libc",
- "winapi",
-]
-
-[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2429,7 +2419,7 @@ dependencies = [
 
 [[package]]
 name = "gui_sdr_gps_sim"
-version = "1.5.5+95"
+version = "1.5.9+97"
 dependencies = [
  "approx",
  "chrono",
@@ -2441,7 +2431,6 @@ dependencies = [
  "env_logger",
  "epaint_default_fonts",
  "flate2",
- "fs2",
  "futures-lite",
  "geo",
  "log",
@@ -2449,7 +2438,7 @@ dependencies = [
  "nusb",
  "reqwest",
  "rfd",
- "ron 0.11.0",
+ "ron",
  "roxmltree",
  "russh",
  "russh-sftp",
@@ -5196,19 +5185,6 @@ name = "robust"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
-
-[[package]]
-name = "ron"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db09040cc89e461f1a265139777a2bde7f8d8c67c4936f700c63ce3e2904d468"
-dependencies = [
- "base64 0.22.1",
- "bitflags 2.13.2",
- "serde",
- "serde_derive",
- "unicode-ident",
-]
 
 [[package]]
 name = "ron"
