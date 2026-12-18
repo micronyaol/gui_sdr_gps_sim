@@ -34,6 +34,7 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
    - [Static mode](#static-mode)
    - [Interactive mode](#interactive-mode)
    - [Simulator settings](#simulator-settings)
+   - [RINEX updates](#rinex-updates)
    - [Constellations](#constellations)
    - [SDR output options](#sdr-output-options)
 8. [Create Route](#create-route)
@@ -56,33 +57,12 @@ The goal is a polished, easy-to-use desktop application — not just a command-l
 
 | Feature | Description |
 |---|---|
-| **Interface language** | Defaults to Russian for a Russian system locale, otherwise English. Use the **EN/RU** button in the left sidebar to change it; the choice is saved and used by the update installer. Technical error details may remain in their original language. |
-| **Text selection** | Static UI text cannot be selected; editable text fields remain selectable. |
-| **About** | Use the info button below the theme selector to see the app version and links to GitHub, the license, release notes, and issue tracker. App windows stay expanded. |
-| **Window size** | Saved window sizes below 800 × 600 logical pixels are enlarged on startup, up to the monitor size. |
-| **Portable settings** | By default, settings are stored beside the executable and existing per-user settings are migrated on first launch. Switch to per-user settings in GPS Simulator → Settings. |
-| **Initial map view** | On first launch, the app requests an approximate location from `https://ipwho.is/` to center its maps. The service receives your IP address. Simulation coordinates are not changed. If the lookup fails, it retries at the next launch. |
-| **Offline maps** | Download a global overview and regional map detail for offline use. The app shows download progress and map freshness; platform builds bundle the global overview. Map downloads stop when the app closes, without waiting for stalled tile requests. |
-| **Multi-constellation** | Simultaneous GPS L1 C/A and Galileo E1-B signals — all at 1575.42 MHz, combined in one IQ stream |
-| **Dynamic simulation** | Simulate a moving receiver following a pre-recorded route at a configurable speed |
-| **Static simulation** | Hold a fixed geographic position; loop indefinitely for continuous testing |
-| **Interactive simulation** | Steer the receiver position in real time using keyboard controls |
-| **Live map tracking** | Watch the simulated position move along the route on an OpenStreetMap map during playback |
-| **Satellite sky plot** | See which satellites are visible, their azimuth and elevation, updated every second |
-| **BRouter route generation** | Fetch a walking, cycling, or driving route from the public BRouter service without an API key |
-| **Draw on map** | Click to place and drag route vertices interactively |
-| **GPX / KML import** | Load tracks recorded by GPS devices or exported from mapping tools |
-| **GeoJSON import** | Load any LineString GeoJSON as a route |
-| **Waypoint manager** | Store, organise, filter, and reuse named geographic coordinates |
-| **Route library** | Browse, preview, edit, and delete generated routes |
-| **HackRF output** | Transmit directly via a connected HackRF One |
-| **IQ file output** | Save raw 8-bit IQ samples to a binary file for offline use |
-| **UDP / TCP streaming** | Stream IQ samples over the network for GNU Radio or other tools |
-| **RINEX download** | Download broadcast ephemerides from configurable GPS RINEX 2 and multi-GNSS RINEX 3 sources |
-| **Advanced signal control** | Constellation selection, ionospheric model, elevation mask, PRN blocking, oscillator offset, leap seconds, fixed gain |
-| **PortaPack output** | Create Mayhem GPS Sim `.C8` IQ files with matching `.TXT` metadata |
-| **Automatic sample rate** | Select an appropriate sample rate automatically for GPS-only or GPS + Galileo, or set it manually for supported outputs |
-| **Live output status** | See the selected sink, destination or RF settings, sample rate, and cumulative output data while a simulation runs |
+| **GNSS simulation** | Generate GPS L1 C/A and Galileo E1 signals using RINEX navigation data. |
+| **Simulation modes** | Follow a saved route, hold a fixed position, or steer interactively. |
+| **Output options** | Supports HackRF One, IQ and PortaPack files, and UDP/TCP streaming. |
+| **Route creation** | Build routes with BRouter, draw them on the map, or import GPX, KML, or GeoJSON files. |
+| **Route and waypoint management** | Preview and edit saved routes, and save named waypoints for reuse. |
+| **Maps and satellite view** | Follow route playback on the map, download maps for offline use, and see visible satellites on a sky plot. |
 
 ---
 
@@ -125,13 +105,16 @@ Download the latest release for your platform from the [Releases page](https://g
 | macOS (Apple Silicon) | `gui_sdr_gps_sim-macos-aarch64.tar.gz` |
 | macOS (Intel) | `gui_sdr_gps_sim-macos-x86_64.tar.gz` |
 
-Extract and run the binary. The archive includes the bundled global offline map
-overview; regional map detail is downloaded on first use. No installer required.
-The app checks for stable releases at startup. In **GPS Simulator → Settings →
-Application Settings**, download an available update and choose **Restart to
-install**; installation replaces the app and bundled global map while keeping
-your settings, routes, waypoints, and downloaded data. The app must be in a
-folder where your user account can write.
+Extract and run the binary. No installer is required. Release archives include
+the global offline map overview when available; regional detail is downloaded
+separately.
+
+The app checks for stable releases at startup. Use the update notice in the
+status bar or open **GPS Simulator → Settings → Application Settings**. Select
+**Download update**, then **Restart to install** once no simulation is running.
+The app verifies the download against the release's SHA-256 digest and replaces
+the executable and any bundled map files without removing your settings, routes,
+waypoints, or downloaded data. The executable folder must be writable.
 
 If an older Windows release reports an invalid executable path during an
 update, close the app and manually replace the executable with the one from
@@ -167,10 +150,10 @@ Routes, waypoints and downloaded RINEX files live in three folders — `route/`,
 **Offline base map:** Maps are stored in `map/` in the data directory. When
 offline tiles are unavailable, the app uses OpenFreeMap online.
 
-Release builds include a world overview; regional detail can be downloaded for
-offline use (about 94 MB). Download progress appears in the status bar. The app
-warns when the map is over six months old; update it under **Settings → Offline
-base map**.
+The bundled overview covers the world at zoom levels 0–4. Download regional
+detail for the current map area using **GPS Simulator → Settings → Application
+Settings → Offline base map**. Progress and stale-map notices appear in the
+status bar; maps are flagged as stale after about six months.
 
 To download maps without opening the app, run
 `gui_sdr_gps_sim --download-map [LAT LON]`.
@@ -193,9 +176,10 @@ opens in the right folder regardless of which one was chosen.
 
 By default, **Portable mode** stores application settings in `app.ron` next to
 the executable. If that file does not exist, existing per-user settings are
-copied there on first launch. In **GPS Simulator → Settings**, disable portable
-mode to use the per-user settings directory instead. Changing the option copies
-current settings to the selected location, which is loaded on the next launch.
+copied there on first launch. Under **GPS Simulator → Settings → Application
+Settings**, disable portable mode to use the per-user settings directory instead.
+Changing the option copies current settings to the selected location, which is
+loaded on the next launch.
 Route, waypoint, and RINEX data continue to use the data-directory rules above.
 
 The working directory is skipped when it is a filesystem root or sits under the
@@ -207,25 +191,36 @@ process in `C:\Windows\system32`, which is why earlier versions reported
 
 ## Quick start
 
-1. **Launch the app** and navigate to the **GPS Simulator** page using the left sidebar.
-2. **Select a RINEX file** — in **GPS L1 C/A Simulator → Settings → RINEX Navigation Data**, browse for a navigation file or download today's GPS RINEX 2 (CDDIS) or multi-GNSS RINEX 3 (BKG) file.
+1. Open **GPS Simulator → Settings**. Under **RINEX Navigation Data**, select a
+   local file, or use **RINEX Updates → Download latest file**. See [RINEX
+   updates](#rinex-updates) for the available formats and freshness checks.
+2. Under **Output Sink**, choose **IQ File** to save a capture or **Null** to
+   try the simulator without hardware. **HackRF** is the default output; in the
+   current development build it starts transmitting without a confirmation dialog.
+   Use RF output only in an authorized, shielded setup.
+3. Choose a mode. In **Dynamic Mode**, select a saved route or create one under
+   **Create Route**. In **Static Mode** or **Interactive Mode**, set a position
+   instead.
+4. Click the mode's **Start** button in the header. Check progress on the map
+   and the selected output in the status bar. Click **Stop** to end the run.
 
-   Download it *shortly before you transmit*. An ephemeris is only valid for about two hours either side of its reference time — beyond that a strict receiver discards it and will never report a position, however clean the signal looks. The app warns you when the file it loaded is more than two hours stale.
-3. **Create a route** (optional for static mode) — go to **Create Route**, draw a path on the map or fetch one from the public BRouter service, set a speed, and click *Generate Route CSV*.
-4. **Select the route** — back on the GPS Simulator page, click the route in the Route Library table.
-5. **Click Start** — the simulation begins. Watch the position marker move along the route on the live map.
-6. **Check your GNSS receiver** — it should start acquiring satellites and reporting a position within 30–60 seconds, depending on the device. Multi-constellation receivers may acquire faster thanks to the additional Galileo signals.
+On map pages, drag the vertical divider to resize the map and controls. Use the
+mouse wheel or the zoom buttons to zoom. On first launch the map opens at world
+zoom while `ipwho.is` looks up an approximate map centre using your IP address.
+The lookup does not change simulation coordinates.
 
-On map pages, drag the vertical divider to resize the map and controls. The controls scroll independently.
-Use the mouse wheel over a map to zoom, or use its zoom buttons. Selected positions are marked on the map;
-in Interactive mode, an orange marker indicates the last steering click while running.
-The last page, simulator tab, sample rate and scenario start time are remembered between sessions.
+Use the sidebar to select a **System**, **Light**, or **Dark** theme, switch
+between English and Russian (**EN/RU**), or open **About** for the version,
+release notes, and issue tracker. The app remembers the interface language,
+last page, and simulator tab.
 
 ---
 
 ## GPS Simulator
 
-Navigate to the **GPS Simulator** page using the left sidebar. The page has four tabs: **Dynamic**, **Static**, **Interactive**, and **Settings**.
+The **GPS Simulator** page has four tabs: **Dynamic Mode**, **Static Mode**,
+**Interactive Mode**, and **Settings**. The header has a start button for the
+active mode and a shared **Stop** button.
 
 ### Dynamic mode
 
@@ -233,18 +228,12 @@ Simulates a receiver moving along a route loaded from a CSV file.
 
 **Steps:**
 
-1. **RINEX navigation file** — use **RINEX Navigation Data** in the Settings tab to select a `.nav` / `.rnx` file, or **RINEX Updates** to download broadcast ephemeris. The selected file applies to all simulator modes. Downloads are saved to `rinex/` in the [data directory](#where-files-are-stored).
-   - **RINEX 2 GPS** downloads from [NASA CDDIS](https://cddis.nasa.gov/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or [BKG GPS stations](https://igs.bkg.bund.de/root_ftp/IGS/obs/). BKG station files may be less complete than merged files.
-   - **RINEX 3 multi-GNSS** (the default) uses the [BKG IGS archive](https://igs.bkg.bund.de/root_ftp/IGS/BRDC/), CDDIS over anonymous FTPS, [ESA GSSC](https://gssc.esa.int/) over SFTP, [IBGE](https://geoftp.ibge.gov.br/informacoes_sobre_posicionamento_geodesico/rbmc/dados_RINEX3/), [UCSD SOPAC](https://garner.ucsd.edu/pub/rinex/), or the BKG ABPO station. Today's merged file is usually a real-time merge (`BRDC00WRD_*`); the final `BRDC00IGS_R` is published later. Station files may be less complete than merged files. A phone rejects ephemeris older than about 2 hours, so download a fresh file before transmitting.
-   - **Sources…** lists the servers for each format. For each UTC day, starting with today and going back up to seven days, the app queries all listed servers at the same time and downloads from the first one to reply with the file.
-   - **Update automatically** is off by default. When enabled, the app checks the selected file on launch and every five minutes while idle, even between download attempts. It downloads using the configured format and sources only if the file is missing or its median GPS ephemeris age exceeds two hours. Updates wait for any running simulation to stop. After a failed attempt, the next automatic attempt waits at least 15 minutes. After a successful download that is still stale, the next attempt waits at least 60 minutes.
-   The format choice controls downloads only; it does not change the selected file.
-
+1. Select the [RINEX navigation file](#rinex-updates) shared by all modes.
 2. **Select a route** — either:
    - Click a row in the **Route Library** table to auto-fill the path and preview the route on the map, or
    - Click *Browse* next to *Route CSV* to select a compatible `.csv` file manually.
 
-3. Click **Start**. The live map shows the current simulated position moving along the route. A progress bar and bytes-sent counter update in real time.
+3. Click **Start Dynamic**. The live map shows the simulated position moving along the route. The progress bar and output counter update during playback.
 
 4. Click **Stop** at any time to halt the simulation cleanly.
 
@@ -265,9 +254,10 @@ Latitude must be within ±90°, longitude within ±180°, and altitude finite.
 **Steps:**
 
 1. Select the RINEX navigation file.
-2. Enter **Latitude** and **Longitude** in decimal degrees and **Altitude** in metres above the WGS-84 ellipsoid.
-3. Optionally enable **Loop** and set a duration in seconds (default: **900 s**) — the simulation restarts automatically when a pass ends, incrementing a loop counter.
-4. Click **Start Loop**.
+2. Enter **Latitude** and **Longitude** in decimal degrees or select a saved
+   waypoint. Enter **Altitude** in metres above the WGS-84 ellipsoid.
+3. Set **Loop duration** (default: **900 s**). Static Mode repeats until stopped.
+4. Click **Start Static**.
 
 ---
 
@@ -281,20 +271,48 @@ The starting position has the same coordinate limits as [Static mode](#static-mo
 
 1. Select the RINEX navigation file.
 2. Set a starting **Latitude**, **Longitude**, and **Altitude**.
-3. Set the **Step size** (metres moved per key press) and initial **Heading** (degrees).
-4. Click **Start** and use the on-screen arrow controls or keyboard to steer the position.
+3. Click **Start Interactive**. Adjust **Bearing**, **Speed**, and **Vertical
+   speed** using the on-screen controls or the `A`/`D`, `E`/`Q`, and `W`/`S`
+   keys, respectively.
+4. Use **Stop all motion** to zero both speeds without ending the simulation,
+   or **Stop** in the header to end it.
 
 ---
 
 ### Simulator settings
 
-The **Settings** tab applies to all three modes. Settings are remembered across restarts and take effect the next time a simulation is started. When HackRF is selected, its settings block shows the live USB connection status and firmware (`HackRF <version> OK`), with a Rescan button and platform-specific driver or permission guidance when access fails. The app detects whether the device is in Mayhem-console or HackRF USB mode. In Mayhem mode it shows the firmware version and **Switch to HackRF mode**, which sends Mayhem's `hackrf` console command. In HackRF mode it offers **Reset HackRF** and **Switch to PortaPack** separately. Reset HackRF returns the device to HackRF mode: if the USB reset boots a PortaPack into Mayhem, the app sends Mayhem's `hackrf` command and verifies HackRF mode. Switch to PortaPack sends the USB reset and reports success only if the Mayhem console reappears. These controls never start RF transmission. The device check retries transient firmware-info reads after Mayhem reconnects. The app automatically detects USB connection and disconnection events and does not restart transmission. HackRF RF controls appear only when HackRF is selected; sample-rate controls are also available for PortaPack C8. HackRF is the default output, and **Start RF output** requires explicit confirmation before transmission begins.
+The **Settings** tab applies to all three modes. Simulation settings are saved
+between sessions and locked during simulation or RINEX analysis.
+
+#### RINEX updates
+
+Use **RINEX Navigation Data → Select file…** to choose a local file, or
+**RINEX Updates → Download latest file** to download one into `rinex/` in the
+[data directory](#where-files-are-stored). **Source format** controls downloads
+only; it does not change the file already selected.
+
+- **RINEX 2 GPS** contains GPS navigation data. **RINEX 3 multi-GNSS** is the
+  default download format and can include both GPS and Galileo.
+- **Sources…** lists the servers for each format, including the hourly
+  [GitHub mirror](https://github.com/micronyaol/gui_sdr_gps_sim/tree/rinex-data).
+  For each UTC day, the app queries the sources concurrently and uses the first
+  valid file. It checks today and up to seven earlier days.
+- **Update automatically** is enabled by default for new settings. While
+  idle, the app checks at startup and every five minutes for a missing file or
+  median GPS ephemeris age over two hours. It waits at least 15 minutes after
+  a failed download, or 60 minutes if a successful download is still stale.
 
 #### SDR output
 
+When **HackRF** is selected under **Output Sink**, **HackRF Settings** shows USB
+status, firmware, and driver or permission guidance. Use **Rescan** to check
+again. Depending on the detected mode, the app offers **Switch to HackRF mode**
+or separate **Reset HackRF** and **Switch to PortaPack** actions. None of these
+actions starts transmission, and reconnecting a device does not resume output.
+
 | Setting | Description |
 |---|---|
-| **Output type** | Where to send the IQ samples — see [SDR output options](#sdr-output-options) below |
+| **Output Sink** | Where to send the IQ samples — see [SDR output options](#sdr-output-options) below |
 | **Sample rate** | Applies to all outputs. **Auto** selects 3 MSPS for GPS-only or 5 MSPS with Galileo; manual rates range from 1.25 to 20 MSPS in 50 kHz steps. Use 15 MSPS for the full Galileo CBOC waveform; below 14.322 MSPS, its BOC(6,1) component is omitted. Below 2.046 MSPS, GPS L1 C/A aliases. HackRF and PortaPack share this control. |
 | **TX VGA Gain (dB)** | HackRF baseband TX gain, 0–47 dB. Defaults to 47 dB. Over the air a receiver typically needs most of that range; turn it down for a direct cable connection, where 47 dB will overdrive the receiver. |
 | **RF Amplifier** | Enables the HackRF built-in +11 dB RF amplifier. Use only when needed and in a shielded setup — it can overdrive a directly connected receiver. |
@@ -311,7 +329,7 @@ The **Settings** tab applies to all three modes. Settings are remembered across 
 | Setting | Description |
 |---|---|
 | **Centre frequency (Hz)** | HackRF carrier frequency. Default is GPS L1 C/A = 1 575 420 000 Hz. |
-| **Baseband filter (Hz)** | HackRF filter bandwidth. Enabled to override the automatic selection; otherwise it is set automatically. |
+| **Baseband filter** | **Auto** displays the supported HackRF filter bandwidth selected from the sample rate. Clear **Auto** to select a bandwidth manually. |
 
 #### Constellations
 
@@ -348,7 +366,7 @@ The simulator tracks up to 24 channels across enabled constellations.
 
 | Output | Description |
 |---|---|
-| **HackRF** (default) | Transmit via a connected HackRF One after confirming **Start RF output**. Uses the TX VGA gain and amp settings above. |
+| **HackRF** (default) | Output via a connected HackRF One. Current development builds begin RF output on the mode's **Start** action without a separate confirmation; older releases may prompt first. |
 | **IQ File** | Write raw signed 8-bit interleaved IQ samples to a binary file (`[I0, Q0, I1, Q1, …]`). |
 | **PortaPack C8** | Write a `.C8` file for the Mayhem GPS Sim app and a matching `.TXT` file containing the GPS L1 centre frequency and selected sample rate. Uses the same Auto/manual sample-rate setting as HackRF; 2.6 MHz can be selected manually for PortaPack compatibility. Copy both files into the SD card's `GPS/` folder. Galileo at 2.6 MSPS has a truncated spectrum; use GPS-only for full-band PortaPack playback. |
 | **UDP stream** | Stream IQ bytes to a UDP destination (e.g. `127.0.0.1:4567`). Packets are 32 768 bytes. |
@@ -357,7 +375,11 @@ The simulator tracks up to 24 channels across enabled constellations.
 
 While a simulation is running, the left side of the bottom status bar shows the selected output sink, its destination or RF settings, sample rate, and cumulative output data.
 
-The right side of the status bar shows notices: RINEX and offline-map updates, and app update availability, download, and install-ready states. Errors from portable settings, location, RINEX, map, route import and route generation appear on the left. Up to two advisories show inline; working and error notices always show. A **+N more** button at the right edge opens a flyout listing all notices. An available update can be dismissed for that version. Installing an update waits until no simulation is running.
+The status bar shows at most one notice per side, prioritizing errors and
+in-progress work. RINEX, offline-map, and app-update notices appear on the
+right; errors and simulation output status appear on the left. Hover over
+truncated text to read it in full, or click **+N more** to see all notices.
+An available app update can be dismissed until a newer version is published.
 
 > The UDP and TCP outputs work with the included [GNU Radio flow graphs](#gnu-radio-flow-graphs).
 >
@@ -377,7 +399,8 @@ Navigate to **Create Route** using the left sidebar.
 Routes are limited to 5,000,000 transmit points. If the limit is exceeded,
 increase the speed or shorten the route.
 
-The route is saved to `./route/` and appears immediately in the Route Library.
+The route is saved to `route/` in the [data directory](#where-files-are-stored)
+and appears immediately in the Route Library.
 
 ---
 
@@ -402,7 +425,7 @@ The app calls the public BRouter API, receives a 3D GeoJSON route, converts it t
 Load a pre-existing route from a `.geojson` or `.json` file containing a `LineString` or `MultiLineString` geometry.
 
 **Steps:**
-1. Select **GeoJSON File** as the source.
+1. Select **Load GeoJSON file** as the source.
 2. Click *Browse* and open the file.
 3. The route appears on the map.
 4. Click **Generate Route CSV**.
@@ -431,7 +454,7 @@ Click **Generate Route CSV** when the route is ready.
 Import a track recorded by a GPS device or exported from a mapping application.
 
 **Steps:**
-1. Select **Import GPX/KML** as the source.
+1. Select **Import KML / GPX** as the source.
 2. Click *Browse* and open a `.gpx` or `.kml` file.
 3. The track appears on the map.
 4. Click **Generate Route CSV**.
@@ -446,11 +469,11 @@ Waypoints are named geographic coordinates that can be quickly selected as the s
 
 | Action | How |
 |---|---|
-| **Add** | Fill in name, description, and coordinates (`lat, lon`) and click *Add* |
+| **Add** | Enter a name, location, category, and coordinates (`lat, lon`), then click **Add Waypoint** |
 | **Pick from map** | Click a location on the map to fill coordinates automatically |
 | **Edit** | Click *Edit* on any row to re-open the form with existing values |
 | **Delete** | Click *Delete* on any row |
-| **Filter** | Type in the search box to filter by name or description |
+| **Filter** | Type in the search box to filter by name, location, or category |
 | **Sort** | Click any column header; click again to reverse |
 
 Waypoints are saved to the `waypoint/` folder of the [data directory](#where-files-are-stored) and persist across sessions.
@@ -461,7 +484,8 @@ Waypoints are saved to the `waypoint/` folder of the [data directory](#where-fil
 
 Navigate to **Route Library** using the left sidebar.
 
-Shows all route CSV files found in `./route/` with their distance, estimated duration, and velocity.
+Shows route CSV files in the [data directory](#where-files-are-stored) with their
+distance, estimated duration, and velocity.
 
 | Action | How |
 |---|---|
@@ -490,7 +514,7 @@ plot or an acquisition search.
 path over a capture and reports the answer as a position:
 
 ```bash
-# generate a capture (Settings → Output type → IQ File), then:
+# generate a capture (Settings → Output Sink → IQ File), then:
 python gnuradio/gps_nav_decode.py --file capture.iq --truth 52.3791 4.9003 5.0
 ```
 
@@ -636,7 +660,8 @@ gui_sdr_gps_sim/
 │   │   ├── pipeline.rs      End-to-end route generation pipeline
 │   │   └── geojson.rs       Routing API GeoJSON response types
 │   ├── library.rs           Route library scanner
-│   ├── rinex.rs             RINEX downloaders (CDDIS FTPS, BKG HTTPS)
+│   ├── rinex.rs             RINEX downloaders (HTTPS, FTPS, SFTP)
+│   ├── updater.rs           Stable release checks and in-place updates
 │   ├── waypoint.rs          Waypoint persistence
 │   ├── geo.rs               Coordinate maths + CSV writer
 │   ├── import.rs            GPX / KML parser
